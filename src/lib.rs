@@ -4,6 +4,7 @@
 //! Its tuning is `tuning.toml`, its asset files go in `assets/`, and its tests are
 //! in `tests/`. `cargo sim` runs it headless; `cargo play` opens its window.
 
+use engine::Grade;
 use engine::prelude::*;
 use physics::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,16 @@ const SHADOW_REACH: f32 = 220.0;
 
 /// Where the haze begins and where it hides all, in units.
 const HAZE: (f32, f32) = (900.0, 3800.0);
+
+/// What the picture is moved by once the scene is drawn, and before the HUD:
+/// a little more contrast and color, warm where it is light, as the sand is, and
+/// violet in the shade. It is the look only, and a player may turn it off.
+pub const GRADE: Grade = Grade {
+    contrast: 1.1,
+    saturation: 1.12,
+    light: Color::rgba(255, 224, 165, 45),
+    dark: Color::rgba(60, 40, 120, 70),
+};
 
 const HUD_INK: Color = Color::hex(0xff_f4_d8);
 
@@ -317,6 +328,7 @@ impl Game for World {
             garage::draw_vehicle(d, ride.vehicle(), index, &stance, id);
         }
         d.end_scene();
+        d.finish().graded(GRADE);
 
         let ride = self.ride();
         let speed = ride::km_per_hour(self.body().vel.length());
