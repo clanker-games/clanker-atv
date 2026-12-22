@@ -1,11 +1,14 @@
-//! The game: its assets folder is its asset list, and the world clears the
-//! canvas with the tuning's color on every frame.
+//! The game: its assets folder is its asset list, its course and its vehicles
+//! are drawn where the physics has them, and what is driven can be seen.
 
 use std::path::Path;
 
+use atv::course::Start;
+use atv::ride::Kind;
+use atv::{Event, Tuning, World};
 use engine::assets::check_folder;
 use engine::prelude::*;
-use atv::{CANVAS_SIZE, Tuning, World};
+use engine::seen;
 
 #[test]
 fn the_assets_folder_is_the_asset_list_and_it_loads() {
@@ -16,24 +19,56 @@ fn the_assets_folder_is_the_asset_list_and_it_loads() {
 }
 
 #[test]
-fn the_world_clears_the_canvas_with_the_tuning_s_color() {
-    let tuning = Tuning::default();
-    let bg = tuning.bg_color;
-    let script = Script::parse_inline("right:30 a:30").expect("a valid inline script");
-    let run = Run::<World>::new(1, tuning, script);
-    let mut runner = run.runner();
-    runner.run_to(run.end());
-    let world = runner.into_state();
-
-    let mut list = DrawList::new();
-    world.draw(&mut list);
-    let ops: Vec<&Op> = list.commands().iter().map(|command| &command.op).collect();
-    assert_eq!(ops, [&Op::Clear { color: bg }]);
-
-    let frame = render(&world, Overlay::Off);
-    for y in 0..CANVAS_SIZE.1 {
-        for x in 0..CANVAS_SIZE.0 {
-            assert_eq!(frame.pixel(x, y), bg, "pixel {x},{y}");
+fn the_driven_vehicle_shows_through_a_drive_on_every_part_of_the_course() {
+    for (kind, start) in Kind::ALL.into_iter().zip(Start::ALL) {
+        let tuning = Tuning { vehicle: kind, start, ..Tuning::default() };
+        let script = Script::parse_inline("up:240 up+right:60 down:60").unwrap();
+        let run = Run::<World>::new(1, tuning, script);
+        let mut runner = run.runner();
+        for frame in (0..=run.end()).step_by(60) {
+            runner.run_to(frame);
+            let world = runner.state();
+            let seen = seen(world);
+            let vehicle = seen.tag("vehicle", world.driven).unwrap();
+            let name = kind.vehicle().name;
+            assert!(vehicle.seen > 300, "frame {frame}: {} of the {name} show", vehicle.seen);
+            assert_eq!(vehicle.off, 0.0, "frame {frame}: the {name} is off the canvas");
         }
     }
+}
+
+#[test]
+fn start_goes_through_the_vehicles_and_the_others_stand() {
+    let script = Script::parse_inline("start wait:9 start wait:9 up:60").unwrap();
+    let run = Run::<World>::new(1, Tuning::default(), script);
+    let mut runner = run.runner();
+    let before = runner.state().clone();
+    runner.run_to(run.end());
+    let swaps: Vec<Event> = runner.events().iter().map(|event| event.event.clone()).collect();
+    assert_eq!(swaps, [Event::Swapped { vehicle: 1 }, Event::Swapped { vehicle: 2 }]);
+    let world = runner.state();
+    for index in 0..4 {
+        let went = (world.body_of(index).pos - before.body_of(index).pos).length();
+        assert_eq!(went > 5.0, index == 2, "vehicle {index} went {went}");
+    }
+}
+
+#[test]
+fn a_vehicle_off_the_course_is_put_back() {
+    let mut world = World::new(1, Tuning::default());
+    world.physics.place(0, vec3(-300.0, 0.0, 10.0), Turn3::NONE);
+    let mut events = Vec::new();
+    for _ in 0..120 {
+        world.step(&Input::NONE, &mut events);
+    }
+    assert!(events.contains(&Event::Returned { vehicle: 0 }), "{events:?}");
+    assert!(world.body().pos.x > 0.0 && world.ride().grounded() == 4);
+}
+
+#[test]
+fn a_tuning_no_vehicle_can_drive_with_is_said() {
+    let mut tuning = Tuning::default();
+    tuning.bike.top_speed = 0.0;
+    let wrong = World::new(1, tuning).check_invariants().unwrap_err();
+    assert!(wrong.contains("bike") && wrong.contains("top_speed"), "{wrong}");
 }

@@ -1,1 +1,137 @@
-bg_color = "#202838"
+bg_color = "#e8d8bc"    # the horizon, which far things fade into
+
+vehicle = "quad"        # quad, bike, buggy or truck: the one driven at the start
+start = "flat"          # flat, bumps, jump or slope: where it starts
+
+gravity = 98.1          # units a second squared; ten units are a meter
+
+camera_back = 52.0      # units behind the vehicle, and its length more
+camera_up = 20.0        # units above it
+camera_turn = 4.0       # how quickly the view turns after it, a second
+camera_angle = 1.0      # radians from the top of the view to the bottom
+
+# How each vehicle drives.
+#
+# mass            kilograms
+# top_speed       units a second it comes up to, and backward
+# push            the engine at a standstill, units a second squared
+# brake, coast    how it slows with the brake, and with nothing held
+# steer           the wheels' most turn, in radians, and how fast they turn
+# corner          the sideways gravities all the steering asks for at speed:
+#                 above the grip it slides, below it holds
+# caster          how far the wheels swing toward a slide by themselves, 0 to 1
+# grip_front/rear the sideways and forward gravities each end holds
+# slide           the part of its grip a tyre keeps once it slides
+# slide_speed     units a second sideways at which it has slid
+# bite            how hard a tyre takes hold, 0 to 0.5: low is loose
+# bump_load       its spring's force at full bump, in weights at rest
+# damp_bump/droop dampers pressing in and letting out, 1 is critical
+# roll, squat     how much corners lean it, and speed pitches it, 0 to 1
+# air_level       how firmly it finds its level in the air, radians a second
+# air_pitch       how far the driver tips its nose in the air, radians
+# balance         how firmly a rider holds it up, radians a second; 0 on four wheels
+# steady          how firmly it turns only as its front wheels point, a second
+
+[quad]
+mass = 350.0
+top_speed = 220.0
+reverse_speed = 70.0
+push = 75.0
+brake = 85.0
+coast = 14.0
+steer = 0.6
+steer_rate = 3.0
+corner = 1.2
+caster = 0.5
+grip_front = 1.55
+grip_rear = 1.5
+slide = 0.65
+slide_speed = 80.0
+bite = 0.25
+bump_load = 2.5
+damp_bump = 1.0
+damp_droop = 0.9
+roll = 0.35
+squat = 0.5
+air_level = 3.0
+air_pitch = 0.3
+balance = 0.0
+steady = 3.0
+
+[bike]
+mass = 200.0
+top_speed = 250.0
+reverse_speed = 40.0
+push = 85.0
+brake = 85.0
+coast = 12.0
+steer = 0.6
+steer_rate = 4.0
+corner = 1.25
+caster = 0.5
+grip_front = 1.6
+grip_rear = 1.7
+slide = 0.6
+slide_speed = 90.0
+bite = 0.2
+bump_load = 2.5
+damp_bump = 1.0
+damp_droop = 0.9
+roll = 1.0
+squat = 0.5
+air_level = 4.0
+air_pitch = 0.35
+balance = 12.0
+steady = 8.0
+
+[buggy]
+mass = 700.0
+top_speed = 270.0
+reverse_speed = 70.0
+push = 65.0
+brake = 85.0
+coast = 12.0
+steer = 0.5
+steer_rate = 2.5
+corner = 0.95
+caster = 0.5
+grip_front = 1.3
+grip_rear = 1.2
+slide = 0.7
+slide_speed = 45.0
+bite = 0.25
+bump_load = 3.2
+damp_bump = 1.0
+damp_droop = 0.9
+roll = 0.3
+squat = 0.5
+air_level = 2.5
+air_pitch = 0.2
+balance = 0.0
+steady = 4.0
+
+[truck]
+mass = 2000.0
+top_speed = 290.0
+reverse_speed = 80.0
+push = 48.0
+brake = 65.0
+coast = 10.0
+steer = 0.5
+steer_rate = 1.8
+corner = 0.85
+caster = 0.5
+grip_front = 1.0
+grip_rear = 0.95
+slide = 0.75
+slide_speed = 45.0
+bite = 0.25
+bump_load = 3.2
+damp_bump = 0.6
+damp_droop = 0.8
+roll = 0.5
+squat = 0.5
+air_level = 2.0
+air_pitch = 0.12
+balance = 0.0
+steady = 3.0
