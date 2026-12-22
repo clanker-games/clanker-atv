@@ -46,6 +46,14 @@ pub const ASSETS: &[AssetFile<'static>] = &[
         name: "scenery.mesh",
         bytes: include_bytes!("../assets/scenery.mesh"),
     },
+    AssetFile {
+        name: "stunts.mesh",
+        bytes: include_bytes!("../assets/stunts.mesh"),
+    },
+    AssetFile {
+        name: "places.mesh",
+        bytes: include_bytes!("../assets/places.mesh"),
+    },
 ];
 
 /// One wheel, as it hangs with the vehicle standing at rest on flat ground.

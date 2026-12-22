@@ -591,7 +591,7 @@ def windmill_wheel():
 
 
 def it_sign():
-    s = Solid("it_sign", "The word IT over an arrow that points down, over whoever is tagged. It is read from +x and -x.")
+    s = Solid("it_sign", "The word IT over an arrow that points down, over whoever is tagged. It reads right to an eye that looks along its +x: turn it by the camera's heading.")
     gold = ("r", (40, 8))
     t = 1.1
     for (y0, z0, y1, z1) in ((-7.5, 21, -1.5, 23.4), (-5.7, 12.4, -3.3, 21), (-7.5, 10, -1.5, 12.4), (0, 21, 8.4, 23.4), (3.0, 10, 5.4, 21)):
@@ -602,12 +602,12 @@ def it_sign():
 
 # ---- Files ------------------------------------------------------------------
 
-def write(name, title, solids):
+def write(name, title, solids, script="models.py"):
     problems = [problem for problem in (solid.too_big() for solid in solids) if problem]
     if problems:
         raise SystemExit("too big, not written: " + "; ".join(problems))
     with open(os.path.join(ASSETS, name), "w", encoding="utf-8", newline="\n") as file:
-        file.write(f"# {title}, written by `python scripts/models.py`.\n# Change that script, not this file.\n\n")
+        file.write(f"# {title}, written by `python scripts/{script}`.\n# Change that script, not this file.\n\n")
         file.write("\n".join(solid.text() for solid in solids))
     count = max(solids, key=lambda s: len(s.triangles))
     print(f"{name}: {len(solids)} solids, {sum(len(s.triangles) for s in solids)} triangles, the most {count.name} {len(count.triangles)}/{len(count.corners)}")

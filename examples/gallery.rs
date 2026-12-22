@@ -2,7 +2,9 @@
 //! `cargo run -q --example gallery`, or with the names of the pictures wanted.
 //! `line` is every vehicle and paint, `NAME` one vehicle from four sides,
 //! `springs` the suspension pressed, at rest and hanging, `scenery` the land's things, `small`
-//! the small ones close by, and `land` how it might look in play.
+//! the small ones close by, `stunts`, `landmarks`, `places` and
+//! `plants` the rest of the world's things, and `land` and `park` how it might look
+//! in play.
 
 use atv::World;
 use atv::garage::{PAINTS, Stance, VEHICLES, Vehicle, WheelPose, draw_vehicle};
@@ -222,6 +224,195 @@ fn small(d: &mut DrawList) {
     }
 }
 
+/// Solids in their places, each a name, x, y and a turn, seen from `from`.
+fn set(
+    d: &mut DrawList,
+    middle: Vec3,
+    from: Vec3,
+    angle: f32,
+    things: &[(&'static str, f32, f32, f32)],
+) {
+    open(d, middle, from, angle, 700.0);
+    d.block(
+        vec3(0.0, 0.0, -1.0),
+        vec3(3000.0, 3000.0, 2.0),
+        Color::hex(0xcf_9b_62),
+    );
+    for (name, x, y, turn) in things {
+        d.solid(name, vec3(*x, *y, 0.0)).turn(*turn);
+    }
+    // Something of a known size.
+    let near = middle + from * 0.45;
+    put(
+        d,
+        VEHICLES[0],
+        0,
+        vec2(near.x, near.y),
+        0.3,
+        &poses(VEHICLES[0], 0.0, 0.0),
+        Vec2::ZERO,
+    );
+}
+
+fn stunts(d: &mut DrawList) {
+    let things = [
+        ("big_ramp", -380.0, -200.0, 0.0),
+        ("landing", 330.0, -200.0, 0.0),
+        ("loop", -330.0, 30.0, 0.3),
+        ("hoop", -150.0, 30.0, 0.9),
+        ("quarter_pipe", -20.0, 30.0, 0.5),
+        ("berm", 120.0, 120.0, 0.0),
+        ("gate", 410.0, 60.0, 0.9),
+        ("tabletop", -220.0, 230.0, 0.0),
+        ("roller", 0.0, 230.0, 0.0),
+        ("roller", 60.0, 230.0, 0.0),
+        ("culvert", 180.0, 230.0, 0.5),
+        ("container", 320.0, 230.0, 0.4),
+        ("barrier", 400.0, 250.0, 0.2),
+    ];
+    set(
+        d,
+        vec3(40.0, 40.0, 20.0),
+        vec3(60.0, 720.0, 420.0),
+        0.75,
+        &things,
+    );
+}
+
+fn landmarks(d: &mut DrawList) {
+    let things = [
+        ("radio_tower", 330.0, -260.0, 0.3),
+        ("rock_arch", -290.0, -60.0, 1.2),
+        ("hoodoo", -150.0, -120.0, 0.0),
+        ("dinosaur", 40.0, -60.0, 0.4),
+        ("silo", 220.0, -120.0, 0.0),
+        ("mine_tower", 330.0, 30.0, 0.5),
+        ("ribs", -110.0, 160.0, 0.3),
+        ("skull", 20.0, 200.0, 0.5),
+        ("pumpjack", 180.0, 140.0, 0.5),
+        ("mine_cart", 270.0, 130.0, 0.5),
+    ];
+    set(
+        d,
+        vec3(0.0, 0.0, 70.0),
+        vec3(80.0, 640.0, 190.0),
+        0.8,
+        &things,
+    );
+    d.solid("pumpjack_beam", vec3(180.0, 140.0, 70.0))
+        .orient(Turn3::about_z(0.5) * Turn3::about(vec3(0.0, 1.0, 0.0), 0.2));
+}
+
+fn places(d: &mut DrawList) {
+    let things = [
+        ("diner", -230.0, -60.0, 1.2),
+        ("billboard", -20.0, -170.0, 1.3),
+        ("gas_canopy", -60.0, 0.0, 0.2),
+        ("gas_pump", -90.0, 5.0, 1.4),
+        ("gas_pump", -30.0, 15.0, 1.4),
+        ("plane_wreck", 170.0, -90.0, 0.4),
+        ("plane_tail", 330.0, 0.0, 0.8),
+        ("plane_wing", 130.0, 70.0, 0.6),
+        ("bus", -190.0, 140.0, 0.3),
+        ("camper", -80.0, 140.0, 0.5),
+        ("power_pole", 30.0, 60.0, 0.3),
+        ("arrow_sign", 40.0, 170.0, 1.3),
+        ("crate", 90.0, 170.0, 0.3),
+        ("fence", 170.0, 180.0, 0.2),
+    ];
+    set(
+        d,
+        vec3(0.0, 10.0, 20.0),
+        vec3(60.0, 520.0, 270.0),
+        0.75,
+        &things,
+    );
+    d.solid("bridge", vec3(0.0, -330.0, 95.0)).turn(0.1);
+}
+
+fn plants(d: &mut DrawList) {
+    let things = [
+        ("palm", -80.0, -30.0, 0.2),
+        ("palm", -52.0, -50.0, 2.4),
+        ("saguaro", -10.0, -30.0, 1.2),
+        ("joshua", 30.0, -30.0, 0.0),
+        ("dead_tree", 66.0, -30.0, 0.0),
+        ("prickly_pear", -50.0, 24.0, 1.3),
+        ("agave", -20.0, 26.0, 0.0),
+        ("dry_grass", 26.0, 30.0, 0.0),
+        ("barrel_cactus", 46.0, 30.0, 0.0),
+        ("shrub", 66.0, 30.0, 0.0),
+    ];
+    set(
+        d,
+        vec3(0.0, 0.0, 26.0),
+        vec3(20.0, 170.0, 70.0),
+        0.7,
+        &things,
+    );
+    d.solid("tumbleweed", vec3(6.0, 30.0, 6.4));
+}
+
+fn park(d: &mut DrawList) {
+    d.scene(Camera3::look(
+        vec3(-300.0, 96.0, 74.0),
+        vec3(60.0, -10.0, 52.0),
+    ))
+    .light(LIGHT)
+    .shadows(420.0)
+    .soft()
+    .tint(Color::rgba(255, 206, 140, 44), Color::rgba(64, 86, 170, 64))
+    .haze(Color::rgba(232, 211, 174, 210), 400.0, 3400.0)
+    .sky(Color::hex(0x5b_9b_d0), Color::hex(0xe8_d3_ae));
+    d.block(
+        vec3(1500.0, 0.0, -1.0),
+        vec3(5000.0, 6000.0, 2.0),
+        Color::hex(0xcf_9b_62),
+    );
+    for (name, x, y, turn) in [
+        ("big_ramp", -160.0, -60.0, 0.0),
+        ("landing", 560.0, -60.0, 0.0),
+        ("loop", 160.0, 150.0, 0.0),
+        ("hoop", 330.0, -60.0, 0.0),
+        ("dinosaur", 420.0, 330.0, 3.6),
+        ("rock_arch", 900.0, 250.0, 0.4),
+        ("radio_tower", 900.0, -420.0, 0.0),
+        ("quarter_pipe", 120.0, -260.0, -0.9),
+        ("mesa", 2000.0, -900.0, 0.0),
+        ("mesa", 2300.0, 500.0, 2.0),
+        ("palm", -120.0, 150.0, 1.0),
+        ("saguaro", 20.0, -150.0, 1.0),
+        ("shrub", -190.0, 40.0, 1.0),
+        ("dry_grass", -230.0, 60.0, 1.0),
+        ("agave", -200.0, 100.0, 1.0),
+    ] {
+        d.solid(name, vec3(x, y, 0.0)).turn(turn);
+    }
+    // One in the middle of a back flip over the gap, one in the loop, one behind.
+    let back = |angle: f32| Turn3::about(vec3(0.0, 1.0, 0.0), -angle);
+    for (index, paint, pos, turn) in [
+        (0, 0, vec3(296.0, -60.0, 176.0), back(2.2)),
+        (1, 2, vec3(225.0, 147.0, 80.0), back(1.6)),
+        (
+            2,
+            1,
+            vec3(-170.0, 20.0, VEHICLES[2].stands()),
+            Turn3::about_z(-0.25),
+        ),
+    ] {
+        let vehicle = VEHICLES[index];
+        let wheels = poses(vehicle, if index == 0 { -vehicle.droop } else { 0.0 }, 0.0);
+        let stance = Stance {
+            pos,
+            turn,
+            wheels: &wheels,
+            lean: vec2(-0.5, 0.0),
+            ridden: true,
+        };
+        draw_vehicle(d, vehicle, paint, &stance, index as u32);
+    }
+}
+
 fn land(d: &mut DrawList) {
     let car = vec2(0.0, 0.0);
     d.scene(Camera3::look(
@@ -326,7 +517,20 @@ fn main() {
     let wanted: Vec<String> = std::env::args().skip(1).collect();
     std::fs::create_dir_all("out/gallery").expect("the folder can be made");
     for name in [
-        "line", "quad", "bike", "buggy", "truck", "springs", "scenery", "small", "land",
+        "line",
+        "quad",
+        "bike",
+        "buggy",
+        "truck",
+        "springs",
+        "scenery",
+        "small",
+        "stunts",
+        "landmarks",
+        "places",
+        "plants",
+        "land",
+        "park",
     ] {
         if !wanted.is_empty() && !wanted.iter().any(|one| one == name) {
             continue;
@@ -337,7 +541,12 @@ fn main() {
             "springs" => springs(&mut d),
             "scenery" => scenery(&mut d),
             "small" => small(&mut d),
+            "stunts" => stunts(&mut d),
+            "landmarks" => landmarks(&mut d),
+            "places" => places(&mut d),
+            "plants" => plants(&mut d),
             "land" => land(&mut d),
+            "park" => park(&mut d),
             _ => {
                 let index = VEHICLES
                     .iter()

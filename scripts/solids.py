@@ -77,6 +77,26 @@ class Solid:
             for i in range(1, n - 1):
                 self.tri(ring[0], ring[i], ring[i + 1], cap)
 
+    def loop(self, sections, key):
+        """As `loft`, but the last outline joins the first and nothing is capped:
+        a ring, a tunnel."""
+        pick = key if callable(key) else lambda span, side: key
+        n = len(sections[0])
+        for span in range(len(sections)):
+            near, far = sections[span], sections[(span + 1) % len(sections)]
+            for side in range(n):
+                after = (side + 1) % n
+                self.quad(near[side], near[after], far[after], far[side], pick(span, side))
+
+    def tunnel(self, outer, inner, rows, key):
+        """A hollow thing along x, open at both ends, with walls that have a
+        thickness: `outer` and `inner` are outlines (y, z) of one count of
+        points, and `rows` the (x, scale) they are drawn at."""
+        sections = []
+        for (oy, oz), (iy, iz) in zip(outer, inner):
+            sections.append([(x, oy * k, oz * k) for x, k in rows] + [(x, iy * k, iz * k) for x, k in reversed(rows)])
+        self.loop(sections, key)
+
     def box(self, low, high, key, top=1.0):
         """A box between two corners, its top narrowed to `top` of its bottom."""
         (x0, y0, z0), (x1, y1, z1) = low, high

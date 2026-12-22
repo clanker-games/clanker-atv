@@ -5911,7 +5911,7 @@ triangle c170 c169 c171 6
 triangle c167 c21 c170 6
 triangle c169 c168 c171 6
 
-# The word IT over an arrow that points down, over whoever is tagged. It is read from +x and -x.
+# The word IT over an arrow that points down, over whoever is tagged. It reads right to an eye that looks along its +x: turn it by the camera's heading.
 solid it_sign
 corner c0 -1.1 -7.5 21
 corner c1 1.1 -7.5 21
