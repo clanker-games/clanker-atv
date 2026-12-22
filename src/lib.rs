@@ -335,6 +335,20 @@ impl Game for World {
         goals.reach("on_the_slope", pos.y > course::SLOPE_Y.0 && pos.z > 40.0);
         goals.reach("righted", self.rides.iter().any(|ride| ride.righting > 0));
     }
+
+    /// A stretch of driving, mostly on the gas, now and then another vehicle.
+    fn next_move(&self, rng: &mut Rng) -> Option<Move> {
+        let held = [
+            "up", "up", "up+left", "up+right", "a+down", "up+right+b", "up+left+b", "down",
+            "down+left", "right",
+        ];
+        let swap = if rng.chance(0.08) { "start wait " } else { "" };
+        let frames = rng.range_i32(15, 200);
+        let script = format!("{swap}{}:{frames}", held[rng.index(held.len())]);
+        let script = Script::parse_inline(&script)
+            .unwrap_or_else(|error| panic!("a stretch of driving is a script: {error:?}"));
+        Some(Move::new(script))
+    }
 }
 
 impl World {

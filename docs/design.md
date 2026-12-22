@@ -23,3 +23,7 @@ What the owner has said is under "Decided". All else is a suggestion until the o
 
 - Ten units are a meter. x is right and y is down seen from above, z is up. A vehicle faces +x.
 - `src/garage.rs` holds each vehicle's sizes and wheels. The driving rules read it and the solids are drawn to it.
+
+## Built
+
+- Driving, in `src/ride.rs`, on a test course: springs, sliding, a bike that leans, tipping the nose in the air, and a vehicle on its back put back on its wheels after a second and a half, or sooner when asked. A crash throws no rider yet, and there is no tag and no land.
