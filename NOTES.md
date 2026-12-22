@@ -11,9 +11,10 @@ v0.3, dated today, and commits nothing. -->
 
 ## Gameplay
 
-- Four vehicles to drive on a test course: a quad, a dirt bike, a dune buggy and a desert truck. Enter, or Start on a gamepad, goes to the next.
+- A desert basin to drive in, 480 meters across: a radio tower on a hill in the middle, a ring road round it, a canyon under a bridge, a town, a mine, a crashed plane, and a stunt park with a big jump and a loop.
+- Four vehicles to drive: a quad, a dirt bike, a dune buggy and a desert truck. Enter, or Start on a gamepad, goes to the next.
 - Their riders lean into turns and move with the gas and the brake.
-- Bumps, a jump and a side slope, on springs. Tip the nose in the air with up and down.
+- Every wheel is on its own spring. Tip the nose in the air with up and down.
 - Hold X, or B on a gamepad, to lock the rear wheels and slide. The same button gets a vehicle up off its back.
 
 ## Interface

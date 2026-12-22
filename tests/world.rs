@@ -3,9 +3,8 @@
 
 use std::path::Path;
 
-use atv::course::Start;
 use atv::ride::Kind;
-use atv::{Event, Tuning, World};
+use atv::{Event, Start, Tuning, World};
 use engine::assets::check_folder;
 use engine::prelude::*;
 use engine::seen;
@@ -20,7 +19,7 @@ fn the_assets_folder_is_the_asset_list_and_it_loads() {
 
 #[test]
 fn the_driven_vehicle_shows_through_a_drive_on_every_part_of_the_course() {
-    for (kind, start) in Kind::ALL.into_iter().zip(Start::ALL) {
+    for (kind, start) in Kind::ALL.into_iter().zip(Start::COURSE) {
         let tuning = Tuning { vehicle: kind, start, ..Tuning::default() };
         let script = Script::parse_inline("up:240 up+right:60 down:60").unwrap();
         let run = Run::<World>::new(1, tuning, script);

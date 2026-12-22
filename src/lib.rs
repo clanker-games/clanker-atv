@@ -1,5 +1,5 @@
-//! The game. So far it is the vehicles on a test course: four of them, one
-//! driven and three parked, that can be driven into.
+//! The game. So far it is the vehicles in the basin, or on a test course: four
+//! of them, one driven and three parked, that can be driven into.
 //!
 //! Its tuning is `tuning.toml`, its asset files go in `assets/`, and its tests are
 //! in `tests/`. `cargo sim` runs it headless; `cargo play` opens its window.
@@ -8,22 +8,29 @@ use engine::prelude::*;
 use physics::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use course::{COURSE, Start};
+use course::COURSE;
 use ride::{Controls, Handling, Kind, Ride};
+pub use start::{Map, Start};
 
+pub mod basin;
 pub mod course;
 pub mod garage;
 pub mod ride;
+pub mod start;
 
 /// The canvas, in pixels.
 pub const CANVAS_SIZE: (u32, u32) = (640, 360);
 
-/// A vehicle below this height has left the course.
-const FALL_Z: f32 = -60.0;
+/// A vehicle this far under the ground, or below where there is none, has left the land.
+const FALL: f32 = 60.0;
 /// A chassis that strikes something slower than this makes no event.
 const STRIKE_SPEED: f32 = 15.0;
-/// How far round the view the shadows reach, in units.
-const SHADOW_REACH: f32 = 320.0;
+/// How far round the view the shadows reach, in units. They are half of a
+/// frame's time: `examples/time.rs` measures it.
+const SHADOW_REACH: f32 = 220.0;
+
+/// Where the haze begins and where it hides all, in units.
+const HAZE: (f32, f32) = (900.0, 3800.0);
 
 const HUD_INK: Color = Color::hex(0xff_f4_d8);
 
@@ -93,6 +100,8 @@ pub enum Event {
 pub struct World {
     pub rng: Rng,
     pub tuning: Tuning,
+    /// Where it started, which says the land it is on.
+    pub start: Start,
     pub physics: Physics3,
     /// One of each kind, in the order of `Kind::ALL`. A ride's body has its
     /// index as its id.
@@ -106,9 +115,13 @@ pub struct World {
     pub prev_input: Input,
 }
 
-/// Where a vehicle parks when it is not the one that starts.
-fn parked(index: usize) -> Vec3 {
-    vec3(200.0, 80.0 + 40.0 * index as f32, 0.0)
+/// How high the ground is at a place of a land, and `None` off it.
+fn ground(map: Map, at: Vec2) -> Option<f32> {
+    let course = Rect::new(-40.0, -40.0, COURSE.x + 80.0, COURSE.y + 80.0);
+    match map {
+        Map::Course => course.contains(at).then_some(0.0),
+        Map::Basin => basin::land().height_at(at.x, at.y),
+    }
 }
 
 impl World {
@@ -191,7 +204,10 @@ impl Game for World {
     fn new(seed: u64, tuning: Tuning) -> Self {
         let units = garage::METER;
         let mut physics = Physics3::new(units, vec3(0.0, 0.0, -tuning.gravity));
-        course::build(&mut physics);
+        match tuning.start.map() {
+            Map::Course => course::build(&mut physics),
+            Map::Basin => basin::build(&mut physics),
+        }
         // One step, so the first frame's rays see the course.
         physics.step();
         let mut driven = 0;
@@ -201,7 +217,7 @@ impl Game for World {
                 driven = index as u32;
                 tuning.start.place()
             } else {
-                (parked(index), Turn3::NONE)
+                tuning.start.parked(index)
             };
             let handling = tuning.handling(kind);
             let ride = Ride::new(kind, &mut physics, index as u32, ground, turn, handling);
@@ -209,6 +225,7 @@ impl Game for World {
         }
         let mut world = World {
             rng: Rng::new(seed),
+            start: tuning.start,
             tuning,
             physics,
             rides,
@@ -217,6 +234,7 @@ impl Game for World {
             view_z: 0.0,
             prev_input: Input::NONE,
         };
+        world.view = world.body().turn.heading();
         world.view_z = world.body().pos.z;
         world
     }
@@ -256,9 +274,12 @@ impl Game for World {
         }
 
         for (index, ride) in self.rides.iter_mut().enumerate() {
-            let gone = (self.physics.body(ride.body)).is_none_or(|body| body.pos.z < FALL_Z);
+            let gone = (self.physics.body(ride.body)).is_none_or(|body| {
+                body.pos.z < ground(self.start.map(), body.pos.ground()).unwrap_or(0.0) - FALL
+            });
             if gone {
-                ride.place(&mut self.physics, parked(index), Turn3::NONE);
+                let (ground, turn) = self.start.parked(index);
+                ride.place(&mut self.physics, ground, turn);
                 events.push(Event::Returned { vehicle: index as u32 });
             }
         }
@@ -273,10 +294,13 @@ impl Game for World {
             .light(vec3(-0.5, 0.35, 1.0))
             .soft()
             .tint(Color::rgba(255, 214, 150, 40), Color::rgba(70, 84, 160, 64))
-            .haze(horizon, 700.0, 2600.0)
+            .haze(horizon, HAZE.0, HAZE.1)
             .sky(Color::hex(0x6f_a8_dc), horizon)
             .shadows(SHADOW_REACH);
-        course::draw(d, camera.from);
+        match self.start.map() {
+            Map::Course => course::draw(d, camera.from),
+            Map::Basin => basin::draw(d, camera.from),
+        }
         for (index, ride) in self.rides.iter().enumerate() {
             let (body, id) = (self.body_of(index), index as u32);
             let stance = garage::Stance {
@@ -303,7 +327,7 @@ impl Game for World {
         self.tuning = tuning;
     }
 
-    /// Every vehicle is on the course, finite, at a speed a vehicle can have,
+    /// Every vehicle is on the land, finite, at a speed a vehicle can have,
     /// with its hubs within their travel.
     fn check_invariants(&self) -> Result<(), String> {
         for kind in Kind::ALL {
@@ -318,8 +342,8 @@ impl Game for World {
             if !(pos.is_finite() && vel.is_finite() && body.spin.is_finite()) {
                 return Err(format!("the {name} is at {pos:?} going {vel:?}"));
             }
-            let on = Rect::new(-40.0, -40.0, COURSE.x + 80.0, COURSE.y + 80.0);
-            if on.contains(pos.ground()) && pos.z < 0.0 {
+            let under = ground(self.start.map(), pos.ground()).is_some_and(|high| pos.z < high);
+            if under {
                 return Err(format!("the {name} is under the ground at {pos:?}"));
             }
             if vel.length() > 1000.0 {
@@ -339,7 +363,15 @@ impl Game for World {
     fn goals(&self, goals: &mut Goals) {
         let pos = self.body().pos;
         goals.reach("long_jump", self.ride().air > 60);
-        goals.reach("on_the_slope", pos.y > course::SLOPE_Y.0 && pos.z > 40.0);
+        match self.start.map() {
+            Map::Course => {
+                goals.reach("on_the_slope", pos.y > course::SLOPE_Y.0 && pos.z > 40.0);
+            }
+            Map::Basin => {
+                goals.reach("off_the_hill", pos.ground().distance(basin::MIDDLE) > 700.0);
+                goals.reach("in_the_canyon", pos.z < -50.0);
+            }
+        }
         goals.reach("righted", self.rides.iter().any(|ride| ride.righting > 0));
     }
 

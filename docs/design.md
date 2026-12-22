@@ -11,6 +11,7 @@ What the owner has said is under "Decided". All else is a suggestion until the o
 - Any touch passes "it" on, however light: no ram is needed (2026-12-21).
 - Later, not now: many variations of tag, and things like a missile that flies straight (2026-12-21).
 - Flips and other tricks are in for the fun of them, and need give no advantage (2026-12-21).
+- The first level is one desert basin of 480 by 480 meters, built in two passes: the land, roads and landmarks first, then cover, plants and small props (2026-12-21).
 - The engine's open world (A190) and shared worlds (A191) are being built now, so the game starts with its assets and its suspension, which wait for neither.
 
 ## Suggested
@@ -31,5 +32,6 @@ What the owner has said is under "Decided". All else is a suggestion until the o
 
 ## Built
 
-- Driving, in `src/ride.rs`, on a test course: springs, sliding, a bike that leans, tipping the nose in the air, and a vehicle on its back put back on its wheels after a second and a half, or sooner when asked. A crash throws no rider yet, and there is no tag and no land.
-- The models of the world, not yet placed on any land. The quad goes round the loop from 170 units a second and the buggy from 150 to 210. The truck bottoms out in it, and the bike falls, since `src/ride.rs` balances it from the ground and not from the wall it is on. `berm` has not been driven.
+- Driving, in `src/ride.rs`: springs, sliding, a bike that leans, tipping the nose in the air, and a vehicle on its back put back on its wheels after a second and a half, or sooner when asked. A crash throws no rider yet, and there is no tag.
+- The basin's first pass, in `src/basin.rs`: walls of rock round it, a hill with the radio tower in the middle and four ways up, and a ring road past the stunt park in the north-west, the canyon under its bridge in the north-east, the town in the south-east, the mine in the south and the wreck in the south-west. No place has one way out. Its second pass is to come: cover, so that no open stretch is longer than 60 to 100 meters, plants, small props, and the pumpjacks moving.
+- The models of the world. The quad goes round the loop from 170 units a second and the buggy from 150 to 210. The truck bottoms out in it, and the bike falls, since `src/ride.rs` balances it from the ground and not from the wall it is on. `berm` has not been driven.

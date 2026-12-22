@@ -1,9 +1,9 @@
 //! How the vehicles ride and drive, on the test course and on a land of heights.
 
-use atv::course::{self, Start};
+use atv::course;
 use atv::garage::METER;
 use atv::ride::{Controls, Kind, Ride, km_per_hour, wheel_share};
-use atv::{Event, Tuning, World};
+use atv::{Event, Start, Tuning, World};
 use engine::prelude::*;
 use physics::prelude::*;
 

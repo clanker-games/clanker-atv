@@ -1,10 +1,11 @@
-//! The test course, until there is a land: flat ground with walls round it, a
+//! The test course the driving is measured on: flat ground with walls round it, a
 //! row of bumps, a jump with a table, and a side slope. Each thing is one block,
 //! which is its body in the physics and its drawing both.
 
 use engine::prelude::*;
 use physics::prelude::*;
-use serde::{Deserialize, Serialize};
+
+use crate::start::Start;
 
 /// The ground's size, from (0, 0), its top at height 0.
 pub const COURSE: Vec2 = vec2(4000.0, 3000.0);
@@ -37,31 +38,10 @@ pub const SLOPE_X: (f32, f32) = (500.0, 2100.0);
 pub const SLOPE_Y: (f32, f32) = (2200.0, 2500.0);
 pub const SLOPE_HEIGHT: f32 = 100.0;
 
-/// Where the driven vehicle starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Start {
-    Flat,
-    Bumps,
-    Jump,
-    Slope,
-}
-
-impl Start {
-    pub const ALL: [Start; 4] = [Start::Flat, Start::Bumps, Start::Jump, Start::Slope];
-
-    /// The ground it starts on and how it is turned there, facing +x.
-    pub fn place(self) -> (Vec3, Turn3) {
-        match self {
-            Start::Flat => (vec3(200.0, 300.0, 0.0), Turn3::NONE),
-            Start::Bumps => (vec3(200.0, 1600.0, 0.0), Turn3::NONE),
-            Start::Jump => (vec3(200.0, 1900.0, 0.0), Turn3::NONE),
-            Start::Slope => {
-                let y = (SLOPE_Y.0 + SLOPE_Y.1) / 2.0;
-                (vec3(620.0, y, SLOPE_HEIGHT / 2.0), slope_turn())
-            }
-        }
-    }
+/// Halfway up the side slope, along it.
+pub fn on_the_slope() -> (Vec3, Turn3) {
+    let y = (SLOPE_Y.0 + SLOPE_Y.1) / 2.0;
+    (vec3(620.0, y, SLOPE_HEIGHT / 2.0), slope_turn())
 }
 
 /// One thing of the course.
