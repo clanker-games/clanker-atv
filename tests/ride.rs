@@ -282,6 +282,15 @@ fn the_bike_leans_into_its_turn() {
 }
 
 #[test]
+fn the_rider_leans_with_the_driving() {
+    let lean = |script: &str| play(tuning(Kind::Quad, Start::Flat), script, |_, _| {}).0.ride().lean;
+    let (right, left, brake) = (lean("up:60 up+right:40"), lean("up:60 up+left:40"), lean("up:90 down:40"));
+    assert!(right.y > 0.9 && right.x > 0.0, "{right:?}");
+    assert!(left.y < -0.9, "{left:?}");
+    assert!(brake.x < -0.4, "{brake:?}");
+}
+
+#[test]
 fn the_locked_rear_wheels_slide_it() {
     for kind in Kind::ALL {
         let drift = |held: &str| {

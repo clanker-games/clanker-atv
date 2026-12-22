@@ -26,8 +26,6 @@ const STRIKE_SPEED: f32 = 15.0;
 const SHADOW_REACH: f32 = 320.0;
 
 const HUD_INK: Color = Color::hex(0xff_f4_d8);
-const RUBBER: Color = Color::hex(0x2e_2c_30);
-const RUBBER_MARK: Color = Color::hex(0x8c_88_84);
 
 const BAR: HintBar = HintBar::new(Rect::new(0.0, 349.0, 640.0, 11.0));
 
@@ -280,7 +278,16 @@ impl Game for World {
             .shadows(SHADOW_REACH);
         course::draw(d, camera.from);
         for (index, ride) in self.rides.iter().enumerate() {
-            draw_plain(d, ride, self.body_of(index), index as u32);
+            let (body, id) = (self.body_of(index), index as u32);
+            let stance = garage::Stance {
+                pos: body.pos,
+                turn: body.turn,
+                wheels: &ride.poses(),
+                lean: ride.lean,
+                // The parked ones stand empty.
+                ridden: id == self.driven,
+            };
+            garage::draw_vehicle(d, ride.vehicle(), index, &stance, id);
         }
         d.end_scene();
 
@@ -366,43 +373,5 @@ impl World {
         }
         hints.push(Hint::key(buttons::START, "next vehicle"));
         BAR.fit(hints)
-    }
-}
-
-/// A vehicle as plain blocks, until its solids are drawn: its chassis, a seat
-/// to show its front, and each wheel an eight-sided drum with a pale mark across
-/// it that shows it roll.
-fn draw_plain(d: &mut DrawList, ride: &Ride, body: &Body3, id: u32) {
-    let vehicle = ride.vehicle();
-    let paint = match ride.kind {
-        Kind::Quad => Color::hex(0xd2_45_36),
-        Kind::Bike => Color::hex(0x3f_8f_52),
-        Kind::Buggy => Color::hex(0xe0_a0_30),
-        Kind::Truck => Color::hex(0x3d_6c_b8),
-    };
-    d.block(body.pos, vehicle.chassis, paint)
-        .orient(body.turn)
-        .tag("vehicle", id);
-    let seat = vehicle.seat + vec3(0.0, 0.0, 2.5);
-    d.block(body.pos + body.turn.apply(seat), vec3(4.0, 3.0, 5.0), RUBBER)
-        .orient(body.turn)
-        .tag("vehicle", id);
-
-    for (wheel, pose) in vehicle.wheels.iter().zip(ride.poses()) {
-        let hub = body.pos + body.turn.apply(wheel.hub + vec3(0.0, 0.0, pose.lift));
-        let across = vec3(0.0, 1.0, 0.0);
-        let turn = body.turn * Turn3::about_z(pose.steer) * Turn3::about(across, pose.roll);
-        let (long, short) = (wheel.radius * 1.848, wheel.radius * 0.765);
-        for side in 0..4 {
-            let turn = turn * Turn3::about(across, side as f32 * std::f32::consts::FRAC_PI_4);
-            let (color, wide) = if side == 0 {
-                (RUBBER_MARK, wheel.width + 0.1)
-            } else {
-                (RUBBER, wheel.width)
-            };
-            d.block(hub, vec3(long, wide, short), color)
-                .orient(turn)
-                .tag("vehicle", id);
-        }
     }
 }

@@ -199,6 +199,9 @@ pub struct Ride {
     pub wheels: Vec<WheelState>,
     /// The steering angle in radians, positive to the right.
     pub steer: f32,
+    /// How far the rider leans forward and to the right, each from -1 to 1.
+    /// Only drawing reads it.
+    pub lean: Vec2,
     /// Steps since a wheel last touched.
     pub air: u32,
     /// Steps it has lain still.
@@ -234,6 +237,7 @@ impl Ride {
             body,
             wheels: vec![WheelState::default(); vehicle.wheels.len()],
             steer: 0.0,
+            lean: Vec2::ZERO,
             air: 0,
             lies: 0,
             righting: 0,
@@ -265,6 +269,7 @@ impl Ride {
             body: self.body,
             wheels: vec![WheelState::default(); self.wheels.len()],
             steer: 0.0,
+            lean: Vec2::ZERO,
             air: 0,
             lies: 0,
             righting: 0,
@@ -338,6 +343,7 @@ impl Ride {
         }
 
         let landing = self.count_air(&chassis);
+        self.lean_rider(controls);
         self.hold_up(physics, &chassis, controls, handling, rolling);
         self.right(physics, &chassis, controls);
         landing
@@ -361,6 +367,21 @@ impl Ride {
             .clamp(-handling.steer, handling.steer);
         let rate = handling.steer_rate * DT;
         self.steer += (wanted - self.steer).clamp(-rate, rate);
+    }
+
+    /// Moves the rider toward the inside of the turn, forward a little on the
+    /// gas and back on the brake, and in the air the way the nose is tipped.
+    fn lean_rider(&mut self, controls: &Controls) {
+        const FOLLOWS: f32 = 0.12;
+        let forward = if self.air > 0 {
+            controls.pitch
+        } else if controls.throttle < 0.0 {
+            -0.5
+        } else {
+            controls.throttle * 0.3
+        };
+        let wanted = vec2(forward.clamp(-1.0, 1.0), controls.steer.clamp(-1.0, 1.0));
+        self.lean = self.lean + (wanted - self.lean) * FOLLOWS;
     }
 
     fn count_air(&mut self, chassis: &Chassis) -> Option<Landing> {
