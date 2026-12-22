@@ -9,11 +9,44 @@
 
 use engine::prelude::*;
 
+mod drawing;
+
+pub use drawing::{PAINTS, Stance, draw_vehicle};
+
 /// Scene units in a meter.
 pub const METER: f32 = 10.0;
 
 /// Every file in `assets/`.
-pub const ASSETS: &[AssetFile<'static>] = &[];
+pub const ASSETS: &[AssetFile<'static>] = &[
+    AssetFile {
+        name: "palette.txt",
+        bytes: include_bytes!("../assets/palette.txt"),
+    },
+    AssetFile {
+        name: "quad.mesh",
+        bytes: include_bytes!("../assets/quad.mesh"),
+    },
+    AssetFile {
+        name: "bike.mesh",
+        bytes: include_bytes!("../assets/bike.mesh"),
+    },
+    AssetFile {
+        name: "buggy.mesh",
+        bytes: include_bytes!("../assets/buggy.mesh"),
+    },
+    AssetFile {
+        name: "truck.mesh",
+        bytes: include_bytes!("../assets/truck.mesh"),
+    },
+    AssetFile {
+        name: "rider.mesh",
+        bytes: include_bytes!("../assets/rider.mesh"),
+    },
+    AssetFile {
+        name: "scenery.mesh",
+        bytes: include_bytes!("../assets/scenery.mesh"),
+    },
+];
 
 /// One wheel, as it hangs with the vehicle standing at rest on flat ground.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,8 +97,22 @@ pub struct WheelPose {
     pub roll: f32,
 }
 
-const fn wheel(hub: Vec3, radius: f32, width: f32, steers: bool, drives: bool, solid: &'static str) -> Wheel {
-    Wheel { hub, radius, width, steers, drives, solid }
+const fn wheel(
+    hub: Vec3,
+    radius: f32,
+    width: f32,
+    steers: bool,
+    drives: bool,
+    solid: &'static str,
+) -> Wheel {
+    Wheel {
+        hub,
+        radius,
+        width,
+        steers,
+        drives,
+        solid,
+    }
 }
 
 /// The ATV: small, quick to turn, and it slides.
@@ -118,7 +165,14 @@ pub const TRUCK: Vehicle = Vehicle {
     wheels: &[
         wheel(vec3(15.0, -9.4, -4.0), 4.8, 3.4, true, true, "truck_wheel"),
         wheel(vec3(15.0, 9.4, -4.0), 4.8, 3.4, true, true, "truck_wheel"),
-        wheel(vec3(-14.0, -9.4, -4.0), 4.8, 3.4, false, true, "truck_wheel"),
+        wheel(
+            vec3(-14.0, -9.4, -4.0),
+            4.8,
+            3.4,
+            false,
+            true,
+            "truck_wheel",
+        ),
         wheel(vec3(-14.0, 9.4, -4.0), 4.8, 3.4, false, true, "truck_wheel"),
     ],
     bump: 3.0,

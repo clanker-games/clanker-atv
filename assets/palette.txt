@@ -1,0 +1,43 @@
+# Clanker ATV's colors: KEY NAME #rrggbb. Each material is a ramp from dark to
+# light with its own color in or by the middle, for the scene's soft light. A
+# palette holds 32 colors; a mesh's `nudge` gives a material its other hues, and
+# the six paints of the players are nudges of the one red.
+p paint_0 #6e1512
+q paint_1 #a3231b
+r paint   #d8392b
+s paint_3 #ee6a55
+t paint_4 #f9a48f
+1 black_0 #14151b
+2 black_1 #22242d
+3 black   #343742
+4 black_3 #4d515f
+5 metal_0 #4a5058
+6 metal_1 #717983
+7 metal   #9aa3ad
+8 metal_3 #c9d0d6
+a sand_0  #7c5534
+b sand_1  #a87648
+c sand    #cf9b62
+d sand_3  #e6bd85
+e sand_4  #f6deb0
+K rock_0  #5a2f28
+L rock_1  #85483a
+M rock    #ae6850
+N rock_3  #cf9074
+f green_0 #26402c
+g green_1 #3a5f3a
+h green   #55834a
+i green_3 #7fa862
+u wood_0  #4d3526
+v wood_1  #75523a
+w wood    #a07650
+x wood_3  #c9a27a
+W light   #fff4d2
+B bone    #eae4d8
+ramp paint p q r s t
+ramp black 1 2 3 4
+ramp metal 5 6 7 8
+ramp sand a b c d e
+ramp rock K L M N
+ramp green f g h i
+ramp wood u v w x
