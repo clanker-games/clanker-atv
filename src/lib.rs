@@ -194,6 +194,9 @@ impl Game for World {
 
     const CANVAS_SIZE: (u32, u32) = CANVAS_SIZE;
 
+    /// The window draws the scene on the GPU, at its own size (the engine's A192).
+    const GPU_SCENE: bool = true;
+
     /// Every file in `assets/`, listed beside the vehicles that use them.
     const ASSETS: &'static [AssetFile<'static>] = garage::ASSETS;
 

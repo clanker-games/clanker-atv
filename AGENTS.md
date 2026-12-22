@@ -11,7 +11,7 @@ A game on Clanker Engine, a 2D engine in Rust made for AI agents: everything is 
 
 ## The project
 
-- The canvas is 640×360, `CANVAS_SIZE`. The frame is a scene in 3D ("Scenes" in the engine's guide) with a HUD in 2D over it.
+- The canvas is 640×360, `CANVAS_SIZE`. The frame is a scene in 3D ("Scenes" in the engine's guide) with a HUD in 2D over it. The window draws the scene on the GPU, `GPU_SCENE` (the engine's A192), at the window's size, and `sim` and its screenshots on the CPU at the canvas's. Put a layer, lights or a blend before the scene: one after it sends the frame back to the CPU, and a test in `tests/world.rs` fails.
 - In the scene x is right and y is down seen from above, and z is up. Ten units are a meter. A vehicle faces +x and its right is +y.
 - The game steps at a fixed 60 Hz. Frame 0 is the state after `new`, frame N the state after N steps.
 - `src/lib.rs` is the game, a `World` that implements the engine's `Game`, whose `NAME` is `atv` and `TITLE` `Clanker ATV`. `tuning.toml` holds its tuning: a table a vehicle of how it drives, each number explained above the first. Asset files go in `assets/`, listed in `garage::ASSETS`.

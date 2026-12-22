@@ -6,6 +6,7 @@ use std::path::Path;
 use atv::ride::Kind;
 use atv::{Event, Start, Tuning, World};
 use engine::assets::check_folder;
+use engine::parts::check_gpu;
 use engine::prelude::*;
 use engine::seen;
 
@@ -70,4 +71,27 @@ fn a_tuning_no_vehicle_can_drive_with_is_said() {
     tuning.bike.top_speed = 0.0;
     let wrong = World::new(1, tuning).check_invariants().unwrap_err();
     assert!(wrong.contains("bike") && wrong.contains("top_speed"), "{wrong}");
+}
+
+/// Every tenth frame of a run, and its last.
+fn on_the_gpu(tuning: Tuning, script: &str) {
+    let script = Script::parse_for::<World>(script).expect("a valid script");
+    let run = Run::<World>::new(1, tuning, script);
+    let mut runner = run.runner();
+    for frame in (0..run.end()).step_by(10).chain([run.end()]) {
+        runner.run_to(frame);
+        let mut list = DrawList::new();
+        runner.state().draw(&mut list);
+        if let Err(why) = check_gpu::<World>(&list) {
+            panic!("frame {frame}: {why}");
+        }
+    }
+}
+
+#[test]
+fn every_frame_with_a_scene_is_drawn_on_the_gpu() {
+    for start in Start::COURSE.into_iter().chain(Start::BASIN) {
+        let tuning = Tuning { start, ..Tuning::default() };
+        on_the_gpu(tuning, "up:90 start up+left:60 b:30");
+    }
 }
