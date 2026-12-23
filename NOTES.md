@@ -11,6 +11,14 @@ v0.3, dated today, and commits nothing. -->
 
 ## Gameplay
 
+## Interface
+
+## Fixes
+
+# v0.1 · 2026-12-23
+
+## Gameplay
+
 - A desert basin to drive in, 480 meters across: a radio tower on a hill in the middle, a ring road round it, a canyon under a bridge, a town, a mine, a crashed plane, and a stunt park with a big jump and a loop.
 - The desert has worn roads, shaded cliffs and dunes, and small plants and stones on the sand.
 - Drive with friends: up to six in a match, each in their own color. A friend can join while you play, and one who leaves can come back.
@@ -21,9 +29,6 @@ v0.3, dated today, and commits nothing. -->
 
 ## Interface
 
-- The picture is sharp at any window size, with smooth edges, and takes less of the computer to draw. F4 goes between the graphics card and the old way of drawing.
-- The desert's colors are richer: warmer sand, and violet in the shade. Effects in the menu turns this off.
+- The picture is sharp at any window size, with smooth edges. F4 goes between drawing on the graphics card and on the processor.
+- The sand is warm and the shade violet. Effects in the menu turns this off.
 - The other players' numbers and how far off they are show over their vehicles, and at the side of the picture when they are out of view.
-- The game has its own icon, in its window and on the taskbar.
-
-## Fixes
