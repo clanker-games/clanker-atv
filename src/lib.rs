@@ -43,6 +43,13 @@ pub const GRADE: Grade = Grade {
     dark: Color::rgba(60, 40, 120, 70),
 };
 
+/// The way toward the sun, its length the steps it lifts what faces it.
+pub const LIGHT: Vec3 = vec3(-0.5, 0.35, 1.0);
+
+/// The color of the light and of the shade.
+pub const TINT: (Color, Color) =
+    (Color::rgba(255, 214, 150, 40), Color::rgba(70, 84, 160, 64));
+
 const HUD_INK: Color = Color::hex(0xff_f4_d8);
 
 const BAR: HintBar = HintBar::new(Rect::new(0.0, 349.0, 640.0, 11.0));
@@ -305,9 +312,10 @@ impl Game for World {
         d.clear(horizon);
         let camera = self.camera();
         d.scene(camera)
-            .light(vec3(-0.5, 0.35, 1.0))
+            .light(LIGHT)
             .soft()
-            .tint(Color::rgba(255, 214, 150, 40), Color::rgba(70, 84, 160, 64))
+            .baked(basin::shade::STEPS)
+            .tint(TINT.0, TINT.1)
             .haze(horizon, HAZE.0, HAZE.1)
             .sky(Color::hex(0x6f_a8_dc), horizon)
             .shadows(SHADOW_REACH);

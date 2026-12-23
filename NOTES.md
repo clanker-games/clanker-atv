@@ -12,6 +12,7 @@ v0.3, dated today, and commits nothing. -->
 ## Gameplay
 
 - A desert basin to drive in, 480 meters across: a radio tower on a hill in the middle, a ring road round it, a canyon under a bridge, a town, a mine, a crashed plane, and a stunt park with a big jump and a loop.
+- The desert has worn roads, shaded cliffs and dunes, and small plants and stones on the sand.
 - Four vehicles to drive: a quad, a dirt bike, a dune buggy and a desert truck. Enter, or Start on a gamepad, goes to the next.
 - Their riders lean into turns and move with the gas and the brake.
 - Every wheel is on its own spring. Tip the nose in the air with up and down.

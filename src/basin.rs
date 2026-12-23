@@ -14,6 +14,8 @@ use physics::prelude::*;
 
 use crate::World;
 
+pub mod scatter;
+pub mod shade;
 pub mod shape;
 
 /// The land's size a side, from (0, 0).
@@ -124,8 +126,13 @@ impl Thing {
     /// Where its solid's origin is.
     pub fn pos(&self) -> Vec3 {
         // The bridge hangs from its ends over the canyon.
-        let high = if self.name == "bridge" { 0.0 } else { ground(self.at) };
-        self.at.at_height(high)
+        self.pos_on(land())
+    }
+
+    /// Where it is on a land that is not in the assets yet.
+    pub fn pos_on(&self, land: &Land) -> Vec3 {
+        let high = land.height_at(self.at.x, self.at.y).unwrap_or(0.0);
+        self.at.at_height(if self.name == "bridge" { 0.0 } else { high })
     }
 }
 
@@ -143,9 +150,46 @@ pub fn build(physics: &mut Physics3) {
     }
 }
 
+/// The solids of each piece's trim, by the piece's number: on the land drawn whole, and
+/// on its two coarser meshes.
+fn trim() -> &'static [[Vec<&'static str>; 3]] {
+    static TRIM: OnceLock<Vec<[Vec<&'static str>; 3]>> = OnceLock::new();
+    TRIM.get_or_init(|| {
+        let mut all = vec![[Vec::new(), Vec::new(), Vec::new()]; land().pieces().count()];
+        for mesh in assets().meshes() {
+            let mut parts = mesh.name().split('_');
+            if parts.next() != Some("trim") {
+                continue;
+            }
+            let (level, piece) = match parts.next() {
+                Some("far0") => (1, parts.next()),
+                Some("far1") => (2, parts.next()),
+                other => (0, other),
+            };
+            if let Some(piece) = piece.and_then(|text| text.parse::<usize>().ok()) {
+                all[piece][level].push(mesh.name());
+            }
+        }
+        all
+    })
+}
+
 /// Draws it as seen from `eye`.
 pub fn draw(d: &mut DrawList, eye: Vec3) {
     land().draw_far(d, Vec3::ZERO, eye, REACHES);
+    // Each piece's trim is the one of the mesh the land drew it with, by the same distance.
+    let mut drawn = vec![false; trim().len()];
+    for (level, reach) in REACHES.into_iter().enumerate() {
+        for piece in land().pieces_near(eye.x, eye.y, reach) {
+            if std::mem::replace(&mut drawn[piece.index as usize], true) {
+                continue;
+            }
+            for name in &trim()[piece.index as usize][level] {
+                d.solid(name, piece.at).no_shadow().tag("trim", piece.index);
+            }
+        }
+    }
+    scatter::draw(d, eye);
     for (id, thing) in (FIRST_THING..).zip(THINGS) {
         d.solid(thing.name, thing.pos()).turn(thing.turn).tag("thing", id);
         if thing.name == "pumpjack" {

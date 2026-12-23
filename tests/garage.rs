@@ -127,8 +127,8 @@ fn every_vehicle_draws_in_every_paint_at_the_ends_of_its_suspension() {
 #[test]
 fn every_solid_is_drawn_or_is_scenery_and_shows_no_inside() {
     let assets = assets();
-    // The land's pieces are a sheet, seen from above alone.
-    let land = |name: &str| name.starts_with("basin.");
+    // The land's pieces and the trim laid on them are sheets, seen from above alone.
+    let land = |name: &str| name.starts_with("basin.") || name.starts_with("trim_");
     for mesh in assets.meshes().filter(|mesh| !land(mesh.name())) {
         assert!(mesh.is_solid(), "{} is no solid", mesh.name());
         let lone = mesh

@@ -58,6 +58,14 @@ pub const ASSETS: &[AssetFile<'static>] = &[
         name: "basin.land",
         bytes: include_bytes!("../assets/basin.land"),
     },
+    AssetFile {
+        name: "trim.mesh",
+        bytes: include_bytes!("../assets/trim.mesh"),
+    },
+    AssetFile {
+        name: "baked.txt",
+        bytes: include_bytes!("../assets/baked.txt"),
+    },
 ];
 
 /// One wheel, as it hangs with the vehicle standing at rest on flat ground.

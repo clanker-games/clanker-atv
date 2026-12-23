@@ -9,6 +9,7 @@ use atv::basin::{self, BASIN, FIRST_THING, MIDDLE, THINGS, shape};
 use atv::garage::METER;
 use atv::ride::{Controls, Kind, Ride, wrapped};
 use atv::{Event, Start, Tuning, World};
+use engine::assets::Assets;
 use engine::prelude::*;
 use physics::prelude::*;
 
@@ -215,7 +216,129 @@ fn each_kind(run: impl Fn(Kind) + Sync) {
 #[test]
 fn the_land_file_is_what_its_code_gives() {
     let file = include_str!("../assets/basin.land").replace("\r\n", "\n");
-    assert!(file == shape::land_file(), "run `cargo run -q --example land`");
+    assert!(file == shape::land_file(), "run `cargo run -q --release --example land`");
+}
+
+#[test]
+fn the_look_of_the_ground_is_what_its_code_gives() {
+    let look = basin::shade::files().unwrap();
+    for (name, file, gives) in [
+        ("trim.mesh", include_str!("../assets/trim.mesh"), look.trim),
+        ("baked.txt", include_str!("../assets/baked.txt"), look.baked),
+    ] {
+        let same = file.replace("\r\n", "\n") == gives;
+        assert!(same, "{name}: run `cargo run -q --release --example land`");
+    }
+}
+
+/// The middle of a mesh's triangle from the mesh's place, the way it faces, upward, and its
+/// area.
+fn triangle_of(mesh: &engine::assets::Mesh, index: usize) -> (Vec3, Vec3, f32) {
+    let [a, b, c] = mesh.triangles()[index].corners.map(|corner| {
+        let corner = &mesh.corners()[corner];
+        vec3(corner.x, corner.y, corner.height)
+    });
+    let up = shape::across(b - a, c - a);
+    let up = if up.z < 0.0 { up * -1.0 } else { up };
+    ((a + b + c) * (1.0 / 3.0), shape::unit(up), up.length() / 2.0)
+}
+
+/// How bright the sand at a place is drawn, seen from `from`, and whether it is the land's
+/// own and none laid on it: the game's light on one piece of the land and its trim, and
+/// nothing else. None if something other than sand is seen there.
+fn sand_seen_at(piece: usize, at: Vec3, from: Vec3) -> Option<(f32, bool)> {
+    let assets = Assets::of::<World>().unwrap();
+    let mut d = DrawList::new();
+    d.scene(Camera3::look(from, at))
+        .light(atv::LIGHT)
+        .soft()
+        .baked(basin::shade::STEPS)
+        .tint(atv::TINT.0, atv::TINT.1);
+    let part = basin::land().pieces().nth(piece).unwrap();
+    d.solid(part.name, part.at);
+    let trim = format!("trim_{piece}_");
+    for mesh in assets.meshes().filter(|mesh| mesh.name().starts_with(&trim)) {
+        d.solid(mesh.name(), part.at);
+    }
+    d.end_scene();
+    let faces = engine::pixel_faces_at(&d, assets, (33, 33), 16, 16);
+    let top = faces.iter().find(|face| face.won)?;
+    let engine::Op::Solid { name, .. } = &d.commands()[top.command].op else { return None };
+    let (mesh, face) = (assets.mesh(name).unwrap(), top.face as usize);
+    if !SANDS.contains(mesh.triangles()[face].key) {
+        return None;
+    }
+    // The pixel, which has the sun a hill hides, and not the face's own color.
+    let shown = engine::rasterize_at(&d, assets, (33, 33), engine::Overlay::Off).pixel(16, 16);
+    let [r, g, b] = [shown.r, shown.g, shown.b].map(f32::from);
+    Some((r * 0.2126 + g * 0.7152 + b * 0.0722, mesh.is_land()))
+}
+
+/// The keys sand is drawn with.
+const SANDS: &str = "cde";
+
+/// Sand blown against a wall that stands in shadow was drawn as if the sun were on it: a
+/// yellow triangle on dark ground. The two sides are one sand, so none is much lighter.
+#[test]
+fn sand_against_a_cliff_is_no_lighter_than_the_sand_before_it() {
+    let (mut tried, mut lighter) = (0, Vec::new());
+    for (index, piece) in basin::land().pieces().enumerate() {
+        let trim = format!("trim_{index}_");
+        let meshes = Assets::of::<World>().unwrap().meshes();
+        for mesh in meshes.filter(|mesh| mesh.name().starts_with(&trim)) {
+            let sand = (0..mesh.triangles().len())
+                .filter(|&one| SANDS.contains(mesh.triangles()[one].key))
+                .map(|one| triangle_of(mesh, one))
+                // What is large enough to be seen.
+                .filter(|&(.., area)| area > 12.0);
+            for (at, up, _) in sand {
+                let at = piece.at + at;
+                let Some((steep, _)) = sand_seen_at(index, at, at + up * 12.0) else { continue };
+                // The first level sand out from it, on the same piece.
+                let out = shape::Ground::get().out(at.ground()).ground();
+                if out.length() < 0.25 {
+                    continue;
+                }
+                let out = out * (1.0 / out.length());
+                let level = (1..10).find_map(|step| {
+                    let to = at.ground() + out * (step as f32 * 5.0);
+                    let to = to.at_height(basin::ground(to));
+                    let here = basin::land().piece_at(to.x, to.y) == Some(index as u32);
+                    let seen = here.then(|| sand_seen_at(index, to, to + vec3(0.1, 0.0, 30.0)));
+                    seen.flatten().filter(|&(_, of_the_land)| of_the_land)
+                });
+                let Some((level, _)) = level else { continue };
+                tried += 1;
+                // Thirty of the sun's 256 numbers are about this much.
+                if steep > level * 1.08 {
+                    lighter.push((steep / level, at));
+                }
+            }
+        }
+    }
+    assert!(tried > 1000, "only {tried} places had sand on both sides");
+    assert!(lighter.is_empty(), "{} of {tried} places: {lighter:?}", lighter.len());
+}
+
+/// They are not solid, so a vehicle goes through them, and one that reaches over its wheel
+/// looks like a fault.
+#[test]
+fn what_grows_on_open_ground_is_lower_than_the_smallest_wheel() {
+    let assets = Assets::of::<World>().unwrap();
+    let wheel = (Kind::ALL.iter())
+        .flat_map(|kind| kind.vehicle().wheels.iter().map(|wheel| wheel.radius * 2.0))
+        .fold(f32::INFINITY, f32::min);
+    let (mut open, mut highest) = (0, 0.0_f32);
+    for small in basin::scatter::all() {
+        if shape::Ground::get().cliff(small.pos.ground()) >= 1.1 {
+            let (least, most) = assets.mesh(small.name).unwrap().bounds();
+            let size = [0, 1].map(|axis| (most[axis] - least[axis]) * small.size);
+            assert!(size[0].min(size[1]) < wheel, "{} {} wide", small.name, small.size);
+            highest = highest.max(most[2] * small.size);
+            open += 1;
+        }
+    }
+    assert!(open > 500 && highest < wheel * 0.75, "{open} things, {highest} by {wheel}");
 }
 
 #[test]
