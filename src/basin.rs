@@ -70,7 +70,6 @@ pub const THINGS: &[Thing] = &[
     exact("loop", 1050.0, 900.0, PI, 220.0),
     exact("quarter_pipe", 640.0, 1010.0, PI, 150.0),
     exact("tabletop", 2230.0, 860.0, 0.0, 200.0),
-    exact("gate", 1904.0, 1125.0, -0.28, 90.0),
     // The canyon, in the north-east.
     exact("bridge", 3375.0, 1375.0, PI / 4.0, 190.0),
     exact("rock_arch", 2820.0, 575.0, 0.0, 170.0),
@@ -107,7 +106,7 @@ pub const THINGS: &[Thing] = &[
     exact("start_gate", 610.0, 3130.0, FRAC_PI_2, 35.0),
     exact("start_gate", 2800.0, 4070.0, 0.0, 35.0),
     exact("start_gate", 640.0, 1240.0, FRAC_PI_2, 35.0),
-    exact("start_gate", 2056.2, 3754.4, -3.07, 35.0),
+    exact("start_gate", 1904.0, 1125.0, -0.28, 90.0),
 ];
 
 fn assets() -> &'static Assets {

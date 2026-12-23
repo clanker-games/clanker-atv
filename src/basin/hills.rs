@@ -141,7 +141,7 @@ struct Humps {
 
 const HUMPS: [Humps; 4] = [
     // The camel's back, down the west side.
-    Humps { from: vec2(640.0, 2380.0), way: SOUTH, half: 130.0, count: 4, apart: 120.0, tall: 26.0 },
+    Humps { from: vec2(640.0, 2380.0), way: SOUTH, half: 130.0, count: 4, apart: 120.0, tall: 22.0 },
     // The whoops of the dirt track.
     Humps { from: vec2(4320.0, 2340.0), way: SOUTH, half: 44.0, count: 5, apart: 60.0, tall: 6.0 },
     // A lane of them in the stunt park, beside the run at the big jump.
@@ -479,7 +479,7 @@ fn over(at: Vec2) -> f32 {
         high = high.max(humps.at(at));
     }
     // The ways up the tower's hill keep their sides.
-    high *= ease(shape::HILL_WAY, shape::HILL_WAY + 45.0, shape::off_spokes(at));
+    high *= ease(shape::HILL_WAY + 5.0, shape::HILL_WAY + 70.0, shape::off_spokes(at));
     // What nobody laid out keeps off the roads, and off what somebody did.
     let wild = hilly(at).max(dunes(at)) * shape::beyond_road(at, 130.0) * off_cliffs(at);
     let wild = wild * (1.0 - ease(4.0, 24.0, high)) * (1.0 - runs(at));

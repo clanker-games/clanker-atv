@@ -353,13 +353,15 @@ fn ragged(at: Vec2, reach: f32) -> f32 {
 /// How high the ground is at a place, before it is made whole, `ridden` of it by `hills`.
 fn height(at: Vec2, ridden: f32) -> f32 {
     // The long swells the roads go over fade slowly: a crest much shorter than
-    // this throws a vehicle at speed off the road.
-    let swells = wild(at, 400.0);
-    let rough = wild(at, 120.0) * ease(ROAD, ROAD + 130.0, off_road(at)) * (1.0 - hills::runs(at));
+    // this throws a vehicle at speed off the road. They are less on it than beside it.
+    let swells = wild(at, 400.0) * (0.6 + 0.4 * beyond_road(at, 300.0));
+    let rough = wild(at, 120.0) * ease(ROAD, ROAD + 90.0, off_road(at)) * (1.0 - hills::runs(at));
+    // Little by a road, for who runs wide of it, and more beyond.
+    let rises = 7.0 + 5.0 * beyond_road(at, 240.0);
     // Dunes in the south-west, and little rises elsewhere.
     let dunes = ease(2300.0, 1500.0, at.x).min(ease(2500.0, 2900.0, at.y));
     let mut high = swells * rolling(at, 520.0, 1) * 30.0;
-    high += rough * rolling(at, 170.0, 2) * (12.0 + 29.0 * dunes);
+    high += rough * rolling(at, 170.0, 2) * (rises + (41.0 - rises) * dunes);
     for (middle, reach, tall) in HEAPS {
         high += tall * (1.0 - ease(0.0, reach, at.distance(middle)));
     }
