@@ -8,11 +8,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::{basin, course};
 
-/// What moves the basin's starts off the lines between the land's cells, which
-/// are 20 units apart. One ray in five straight down on such a line goes through
-/// the land, and a bike put there falls until its chassis strikes.
-const OFF_LINES: Vec2 = vec2(0.3, 0.3);
-
 /// The lands there are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -65,8 +60,10 @@ impl Start {
             Start::Slope => return course::on_the_slope(),
             // On the hill, by the way down to the east, clear of the tower for all.
             Start::Middle => (2590.0, 2400.0, 0.0),
-            // In line with the big jump, and with the loop.
-            Start::Stunts => (520.0, 620.0, 0.0),
+            // In line with the big jump, and with the loop. The bike rocks as it lands
+            // from the jump, by how much hangs on where it set off: from 522 to 524 it
+            // never leans past 0.4, and from 520 it does past 0.6.
+            Start::Stunts => (523.0, 620.0, 0.0),
             Start::Loop => (2100.0, 1059.0, PI + 0.1274),
             // On the canyon's way down from the hill.
             Start::Canyon => (2790.0, 2020.0, -0.847),
@@ -75,7 +72,7 @@ impl Start {
             Start::Wreck => (1150.0, 3400.0, -2.2),
             Start::Mine => (2400.0, 3500.0, FRAC_PI_2),
         };
-        let at = vec2(x, y) + OFF_LINES;
+        let at = vec2(x, y);
         (at.at_height(basin::ground(at)), Turn3::about_z(heading))
     }
 
