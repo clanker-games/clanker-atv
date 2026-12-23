@@ -18,6 +18,7 @@ use engine::prelude::*;
 use physics::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::crash;
 use crate::garage::{BIKE, BUGGY, METER, QUAD, TRUCK, Vehicle, Wheel, WheelPose};
 
 /// Where along a wheel its rays go down, as shares of its radius ahead of the
@@ -51,7 +52,17 @@ const PARK_SPEED: f32 = 10.0;
 /// How fast a hanging hub drops, in units a second. Only drawing sees it.
 const HANG_SPEED: f32 = 50.0;
 /// Steps in the air before touching down is a landing.
-const LANDING_AIR: u32 = 12;
+pub const LANDING_AIR: u32 = 12;
+/// How quickly the nose takes up the turn the rider's lean asks for in the air,
+/// and how quickly it stops where they let go, a second.
+const LEAN_TAKES: f32 = 7.0;
+const LEAN_STOPS: f32 = 16.0;
+/// How much of its path the nose finds in a hop over a bump, which no rider
+/// steers, and the steps in the air by which a hop has become a jump.
+const HOP_FOLLOWS: f32 = 0.6;
+const HOPS: (f32, f32) = (20.0, 40.0);
+/// Slower than this, in units a second, how a landing is turned counts for less.
+const SLOW: f32 = 60.0;
 /// The furthest over, in radians, that a bike is still held up.
 const LOST_BALANCE: f32 = 1.15;
 /// Past this tilt, in radians, a vehicle lies rather than stands.
@@ -111,6 +122,11 @@ pub struct Handling {
     pub squat: f32,
     pub air_level: f32,
     pub air_pitch: f32,
+    pub air_follow: f32,
+    pub lean_turn: f32,
+    pub lean_shift: f32,
+    pub land_angle: f32,
+    pub land_speed: f32,
     pub balance: f32,
     pub steady: f32,
 }
@@ -137,6 +153,10 @@ impl Handling {
             ("bite", self.bite),
             ("damp_bump", self.damp_bump),
             ("damp_droop", self.damp_droop),
+            ("lean_turn", self.lean_turn),
+            ("lean_shift", self.lean_shift),
+            ("land_angle", self.land_angle),
+            ("land_speed", self.land_speed),
             ("balance", self.balance),
             ("steady", self.steady),
         ];
@@ -148,6 +168,12 @@ impl Handling {
         }
         Ok(())
     }
+
+    /// Whether a crash throws its rider at all: one with a limit of 0 is
+    /// strapped in.
+    pub fn throws(&self) -> bool {
+        self.land_angle > 0.0 && self.land_speed > 0.0
+    }
 }
 
 /// What the driver asks for in a step.
@@ -157,12 +183,20 @@ pub struct Controls {
     pub throttle: f32,
     /// 1 is all the way right, -1 left.
     pub steer: f32,
-    /// In the air, 1 puts the nose down and -1 up.
+    /// In the air, 1 tips the nose down a little and -1 up: the gas or the brake
+    /// still held from the ground.
     pub pitch: f32,
+    /// How far the rider leans, 1 all the way forward and -1 back. In the air
+    /// the nose turns that way for as long as they do, and stays where they let
+    /// go. On the ground it is their weight on the front or the rear wheels.
+    pub lean: f32,
     /// Locks the rear wheels.
     pub slide: bool,
     /// Asks to be put back on its wheels, for a vehicle that lies.
     pub right: bool,
+    /// Nobody is on it: it rolls to a stop as it may, falls over if it is a
+    /// bike, and lies where it falls until [`Ride::stand_up`].
+    pub loose: bool,
 }
 
 /// One wheel now.
@@ -186,6 +220,31 @@ pub struct Landing {
     pub air: u32,
     /// How fast it came down, in units a second.
     pub speed: f32,
+    /// How fast it went into the ground it met, along the ground's normal. Down
+    /// a slope that falls as its path does, this is much less than `speed`.
+    pub into: f32,
+    /// How far its wheels were off the ground's own slope, in radians.
+    pub angle: f32,
+    /// How fast it was going, whichever way.
+    pub going: f32,
+    /// The normal of the ground it met.
+    pub normal: Vec3,
+}
+
+impl Landing {
+    /// How bad it was: over 1 throws the rider. A landing flat on the slope may
+    /// be as hard as `land_speed`, one with no weight in it as far off the slope
+    /// as `land_angle`, and each leaves less room for the other. One that hardly
+    /// moves, tipping back off a bank say, may touch down as it likes. 0 for a
+    /// vehicle that throws no one.
+    pub fn strain(&self, handling: &Handling) -> f32 {
+        if !handling.throws() {
+            return 0.0;
+        }
+        let hard = self.into / handling.land_speed;
+        let off = self.angle / handling.land_angle * (self.going / SLOW).min(1.0);
+        (hard * hard + off * off).sqrt()
+    }
 }
 
 /// A vehicle being driven, or parked. Its place, turn and velocity are its
@@ -204,6 +263,8 @@ pub struct Ride {
     pub lean: Vec2,
     /// Steps since a wheel last touched.
     pub air: u32,
+    /// Whether the rider has leaned since then, and so set the nose themselves.
+    pub set_nose: bool,
     /// Steps it has lain still.
     pub lies: u32,
     /// Steps left of a righting, 0 when it is not being righted.
@@ -239,6 +300,7 @@ impl Ride {
             steer: 0.0,
             lean: Vec2::ZERO,
             air: 0,
+            set_nose: false,
             lies: 0,
             righting: 0,
         }
@@ -271,6 +333,7 @@ impl Ride {
             steer: 0.0,
             lean: Vec2::ZERO,
             air: 0,
+            set_nose: false,
             lies: 0,
             righting: 0,
         };
@@ -342,9 +405,12 @@ impl Ride {
             state.pose.roll = wrapped(state.pose.roll + state.spin * DT);
         }
 
-        let landing = self.count_air(&chassis);
+        let landing = self.count_air(&chassis, &feels);
         self.lean_rider(controls);
-        self.hold_up(physics, &chassis, controls, handling, rolling);
+        if !controls.loose {
+            self.shift_weight(physics, &chassis, controls, handling);
+            self.hold_up(physics, &chassis, controls, handling, rolling);
+        }
         self.right(physics, &chassis, controls);
         landing
     }
@@ -373,8 +439,10 @@ impl Ride {
     /// gas and back on the brake, and in the air the way the nose is tipped.
     fn lean_rider(&mut self, controls: &Controls) {
         const FOLLOWS: f32 = 0.12;
-        let forward = if self.air > 0 {
-            controls.pitch
+        let forward = if controls.lean != 0.0 {
+            controls.lean
+        } else if self.air > 0 {
+            controls.pitch * 0.3
         } else if controls.throttle < 0.0 {
             -0.5
         } else {
@@ -384,37 +452,80 @@ impl Ride {
         self.lean = self.lean + (wanted - self.lean) * FOLLOWS;
     }
 
-    fn count_air(&mut self, chassis: &Chassis) -> Option<Landing> {
+    fn count_air(&mut self, chassis: &Chassis, feels: &[Option<Feel>]) -> Option<Landing> {
         if self.grounded() == 0 {
             self.air = self.air.saturating_add(1);
             return None;
         }
         let air = std::mem::take(&mut self.air);
-        (air >= LANDING_AIR).then_some(Landing {
+        self.set_nose = false;
+        if air < LANDING_AIR {
+            return None;
+        }
+        let normals = (feels.iter().flatten()).fold(Vec3::ZERO, |all, feel| all + feel.normal);
+        let normal = unit(normals);
+        let off = cross(chassis.up, normal).length();
+        Some(Landing {
             air,
             speed: (-chassis.vel.z).max(0.0),
+            into: (-chassis.vel.dot(normal)).max(0.0),
+            angle: trig::atan2(off, chassis.up.dot(normal)),
+            going: chassis.vel.length(),
+            normal,
         })
+    }
+
+    /// The rider's lean with wheels on the ground: it takes weight off one end
+    /// and puts it on the other, `lean_shift` of what an end carries. So the
+    /// nose rises or dips as it leaves a crest.
+    fn shift_weight(
+        &self,
+        physics: &mut Physics3,
+        chassis: &Chassis,
+        controls: &Controls,
+        handling: &Handling,
+    ) {
+        if self.air > 0 || self.grounded() == 0 || controls.lean == 0.0 || self.righting > 0 {
+            return;
+        }
+        let lean = controls.lean.clamp(-1.0, 1.0);
+        let arm = wheel_base(self.vehicle()) / 2.0 * handling.lean_shift;
+        let turn = chassis.mass * chassis.gravity * arm / chassis.inertia.y;
+        chassis.speed_turn(physics, chassis.side * (lean * turn));
     }
 
     /// The driver's own weight: a bike held upright and leaned into its turn,
     /// and any vehicle in the air brought level, its nose along its path or
     /// where the driver asks.
     fn hold_up(
-        &self,
+        &mut self,
         physics: &mut Physics3,
         chassis: &Chassis,
         controls: &Controls,
         handling: &Handling,
         rolling: f32,
     ) {
-        if self.righting > 0 || chassis.up.z <= 0.0 {
+        if self.righting > 0 {
             return;
         }
         let flying = self.air > 0;
+        if flying {
+            self.turn_nose(physics, chassis, controls, handling);
+        }
+        // Upside down it turns on as it was, so a flip comes round.
+        if chassis.up.z <= 0.0 {
+            return;
+        }
         // How far it leans to its right, from upright.
         let level = chassis.ahead.ground().length().max(0.05);
         let right = vec3(-chassis.ahead.y / level, chassis.ahead.x / level, 0.0);
-        let lean = trig::atan2(chassis.up.dot(right), chassis.up.z);
+        let upright = if flying && chassis.up.z < 0.6 {
+            // In a flip its nose far up or down is no lean to a side.
+            vec2(chassis.up.z, chassis.ahead.z).length()
+        } else {
+            chassis.up.z
+        };
+        let lean = trig::atan2(chassis.up.dot(right), upright);
         let leaning = -chassis.spin.dot(chassis.ahead);
         let mut turn = Vec3::ZERO;
 
@@ -446,15 +557,49 @@ impl Ride {
             turn = turn + chassis.up * ((wanted - turning) * handling.steady);
         }
 
-        if flying {
-            let k = handling.air_level;
-            let nose = trig::atan2(chassis.ahead.z, level);
-            let path = trig::atan2(chassis.vel.z, chassis.vel.ground().length().max(40.0));
-            let wanted = path * 0.6 - controls.pitch.clamp(-1.0, 1.0) * handling.air_pitch;
-            let rising = -chassis.spin.dot(chassis.side);
-            turn = turn + chassis.side * -(k * k * (wanted - nose) - 1.6 * k * rising);
-        }
         chassis.speed_turn(physics, turn);
+    }
+
+    /// The nose in the air. While the rider leans it turns the way they lean, as
+    /// far round as they hold it, and where they let go it stays. Until they do,
+    /// it finds its own way toward its path, less than all of it.
+    fn turn_nose(
+        &mut self,
+        physics: &mut Physics3,
+        chassis: &Chassis,
+        controls: &Controls,
+        handling: &Handling,
+    ) {
+        let lean = controls.lean.clamp(-1.0, 1.0);
+        let rising = -chassis.spin.dot(chassis.side);
+        self.set_nose |= lean != 0.0;
+        let faster = if lean != 0.0 {
+            LEAN_TAKES * (-lean * handling.lean_turn - rising)
+        } else if chassis.up.z <= 0.0 {
+            return;
+        } else if self.set_nose {
+            -LEAN_STOPS * rising
+        } else {
+            let k = handling.air_level;
+            let nose = trig::atan2(chassis.ahead.z, chassis.ahead.ground().length().max(0.05));
+            let path = trig::atan2(chassis.vel.z, chassis.vel.ground().length().max(40.0));
+            let tipped = controls.pitch.clamp(-1.0, 1.0) * handling.air_pitch;
+            let jump = ((self.air as f32 - HOPS.0) / (HOPS.1 - HOPS.0)).clamp(0.0, 1.0);
+            let follow = HOP_FOLLOWS + (handling.air_follow - HOP_FOLLOWS) * jump;
+            k * k * (path * follow - tipped - nose) - 1.6 * k * rising
+        };
+        chassis.speed_turn(physics, chassis.side * -faster);
+    }
+
+    /// Starts putting it back on its wheels, if it is not on them. A
+    /// [`Controls::loose`] one waits for this.
+    pub fn stand_up(&mut self, physics: &Physics3) {
+        let tilt = physics.body(self.body).map_or(0.0, |body| body.turn.tilt());
+        let held = self.grounded() * 2 >= self.wheels.len() && tilt < LYING * 0.7;
+        if !held {
+            self.lies = 0;
+            self.righting = RIGHTING;
+        }
     }
 
     /// Counts how long it has lain still, and puts it back on its wheels: it
@@ -466,6 +611,8 @@ impl Ride {
             if tilt < 0.2 {
                 self.righting = 0;
             }
+        } else if controls.loose {
+            self.lies = 0;
         } else {
             let held = self.grounded() * 2 >= self.wheels.len() && tilt < LYING;
             let still = chassis.vel.length() < 25.0 && chassis.spin.length() < 2.0;
@@ -484,7 +631,7 @@ impl Ride {
 
         let stands = self.vehicle().stands();
         let reach = vec3(0.0, 0.0, stands * 6.0);
-        let height = (physics.ray(chassis.pos, chassis.pos - reach, Some(self.body)))
+        let height = (crash::ray_past_riders(physics, chassis.pos, chassis.pos - reach, Some(self.body)))
             .map_or(reach.z, |hit| hit.distance);
         let rise = (stands * 1.3 - height).clamp(-stands, stands) * 30.0 - chassis.vel.z * 9.0;
         let lift = vec3(
@@ -618,7 +765,8 @@ fn feel(
     for share in RAYS {
         let along = share * wheel.radius;
         let from = chassis.at(wheel.hub + vec3(cos * along, sin * along, above));
-        let Some(hit) = physics.ray(from, from - chassis.up * length, Some(chassis.id)) else {
+        let to = from - chassis.up * length;
+        let Some(hit) = crash::ray_past_riders(physics, from, to, Some(chassis.id)) else {
             continue;
         };
         // One that starts inside a thing found a wall beside the wheel.
@@ -796,7 +944,8 @@ fn side_of_wheel(
     let height = wheel.hub.z + state.pose.lift;
     let out = wheel.hub.y + wheel.hub.y.signum() * wheel.width / 2.0;
     let from = chassis.at(vec3(wheel.hub.x, 0.0, height));
-    let hit = physics.ray(from, chassis.at(vec3(wheel.hub.x, out, height)), Some(chassis.id))?;
+    let to = chassis.at(vec3(wheel.hub.x, out, height));
+    let hit = crash::ray_past_riders(physics, from, to, Some(chassis.id))?;
     if hit.distance <= 0.0 || hit.normal.z.abs() > 0.5 {
         return None;
     }
@@ -849,7 +998,7 @@ pub fn km_per_hour(speed: f32) -> f32 {
     speed / METER * 3.6
 }
 
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
+pub(crate) fn cross(a: Vec3, b: Vec3) -> Vec3 {
     vec3(
         a.y * b.z - a.z * b.y,
         a.z * b.x - a.x * b.z,
@@ -858,7 +1007,7 @@ fn cross(a: Vec3, b: Vec3) -> Vec3 {
 }
 
 /// `v` with a length of 1, or `v` when it has none.
-fn unit(v: Vec3) -> Vec3 {
+pub(crate) fn unit(v: Vec3) -> Vec3 {
     let length = v.length();
     if length > 0.0 { v * (1.0 / length) } else { v }
 }

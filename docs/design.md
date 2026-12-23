@@ -23,7 +23,8 @@ What the owner has said is under "Decided". All else is a suggestion until the o
 - Other modes to try after it: everyone tagged joins "it" until one is left; and keep-away, where everyone wants to hold the thing.
 - The missile: fired by whoever is "it", straight ahead with no homing, and a hit counts as a touch. One at a time, with a wait, so a chase is still won by driving.
 - Tricks: the game names a flip, a barrel roll, a spin and a long jump as they land, and keeps each player's best, with no effect on tag. `stunts.mesh` has the ramps and the loop for them.
-- A crash throws the rider, who is back on after a moment. Falling off costs time, never the round.
+- Falling off costs time, never the round, when there is tag.
+- Crashes, for the owner to rule on, all in `tuning.toml`: only the quad and the bike throw their riders, since the buggy's and the truck's are strapped in; driving into a wall or another vehicle on the ground throws no one, only coming down badly; a rider is down for 1.2 to 3 seconds.
 
 ## Units
 
@@ -32,7 +33,8 @@ What the owner has said is under "Decided". All else is a suggestion until the o
 
 ## Built
 
-- Driving, in `src/ride.rs`: springs, sliding, a bike that leans, tipping the nose in the air, and a vehicle on its back put back on its wheels after a second and a half, or sooner when asked. A crash throws no rider yet, and there is no tag.
+- Driving, in `src/ride.rs`: springs, sliding, a bike that leans, tipping the nose in the air, and a vehicle on its back put back on its wheels after a second and a half, or sooner when asked. There is no tag.
+- Crashes, in `src/crash.rs`, the owner's ask of 2026-12-23: a landing too hard, too far off the slope, or not on the wheels throws the rider as a ragdoll, who then gets back on. With it the rider leans, on buttons and a stick of its own and with up and down pressed in the air: the nose turns as long as they do, all the way round for a flip, and stays where they let go. It levels itself less than it did, so a slope is landed by leaning with it.
 - Matches of up to six, in `src/seat.rs`: a rollback match, as Land Ho! has, found through the engine's hub, which a friend may join while it is on. There are six paints. Each player has a vehicle in their own paint, changes it where it stands, and sees the others named with how far off they are. There is no tag in it yet.
 - The basin's first pass, in `src/basin.rs`: walls of rock round it, a hill with the radio tower in the middle and four ways up, and a ring road past the stunt park in the north-west, the canyon under its bridge in the north-east, the town in the south-east, the mine in the south and the wreck in the south-west. No place has one way out. The look of its ground is in `src/basin/shade.rs` and `src/basin/scatter.rs`. Its second pass is to come: cover, so that no open stretch is longer than 60 to 100 meters, plants, small props, and the pumpjacks moving.
 - The models of the world. The quad goes round the loop from 170 units a second and the buggy from 150 to 210. The truck bottoms out in it, and the bike falls, since `src/ride.rs` balances it from the ground and not from the wall it is on. `berm` has not been driven.

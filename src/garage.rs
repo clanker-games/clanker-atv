@@ -11,7 +11,9 @@ use engine::prelude::*;
 
 mod drawing;
 
-pub use drawing::{PAINTS, Stance, draw_vehicle};
+pub use drawing::{
+    LENGTHS, LIMBS, Limb, PAINTS, SIDES, Stance, draw_rider, draw_vehicle, placed, seated,
+};
 
 /// Scene units in a meter.
 pub const METER: f32 = 10.0;

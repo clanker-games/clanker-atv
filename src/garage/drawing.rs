@@ -7,6 +7,7 @@
 use super::{BIKE, BUGGY, QUAD, TRUCK, Vehicle, WheelPose};
 use engine::prelude::*;
 use engine::trig;
+use serde::{Deserialize, Serialize};
 
 /// The players' paints, by their number.
 pub const PAINTS: [&str; 6] = ["red", "blue", "yellow", "green", "violet", "cyan"];
@@ -39,9 +40,32 @@ const SHIN: f32 = 4.4;
 const UPPER: f32 = 3.0;
 const FORE: f32 = 2.9;
 
+/// A part of a rider as it is drawn: which, where its solid's origin is and how
+/// it is turned. A trunk and a helmet stand up along z from there, and a limb
+/// goes along x.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Limb {
+    pub at: Vec3,
+    pub turn: Turn3,
+}
+
+/// How many parts a rider has: a trunk and a helmet, then of the left side and
+/// of the right an upper arm, a forearm, a thigh and a shin.
+pub const LIMBS: usize = 10;
+/// Where each side's four begin in them.
+pub const SIDES: [usize; 2] = [2, 6];
+/// The length of each part, from its origin to where the next one hangs. A
+/// helmet's is to its top.
+pub const LENGTHS: [f32; LIMBS] = [5.1, 2.9, UPPER, FORE, THIGH, SHIN, UPPER, FORE, THIGH, SHIN];
+
 /// The head of the bike's fork, and from it the front hub at rest.
 const BIKE_HEAD: Vec3 = vec3(4.6, 0.0, 3.6);
 const BIKE_FORK: Vec3 = vec3(3.0, 0.0, -6.4);
+/// Its bars.
+const BIKE_BARS: Vec3 = vec3(4.4, 0.0, 4.1);
+/// The foot of the quad's bars, and the middle of the buggy's steering wheel.
+const QUAD_HEAD: Vec3 = vec3(3.4, 0.0, 4.6);
+const BUGGY_COLUMN: Vec3 = vec3(4.4, 0.0, 2.7);
 /// The pivot of the bike's swingarm.
 const BIKE_PIVOT: Vec3 = vec3(-1.8, 0.0, -1.6);
 
@@ -96,9 +120,12 @@ pub fn draw_vehicle(d: &mut DrawList, vehicle: &Vehicle, paint: usize, stance: &
         turn: stance.turn,
         id,
     };
-    let steer = (vehicle.wheels.iter().zip(stance.wheels))
-        .find(|(wheel, _)| wheel.steers)
-        .map_or(0.0, |(_, pose)| pose.steer);
+    let steer = steer_of(vehicle, stance.wheels);
+    // A truck's glass is dark, so its driver is not drawn.
+    if stance.ridden && vehicle.name != TRUCK.name {
+        let sits = seated(vehicle, stance.lean, stance.wheels);
+        draw_rider(d, paint, &placed(&sits, stance.pos, stance.turn), "vehicle", id);
+    }
     match vehicle.name {
         name if name == QUAD.name => quad(d, frame, paint, stance, steer),
         name if name == BIKE.name => bike(d, frame, paint, stance, steer),
@@ -109,11 +136,9 @@ pub fn draw_vehicle(d: &mut DrawList, vehicle: &Vehicle, paint: usize, stance: &
 }
 
 fn quad(d: &mut DrawList, frame: Frame, paint: usize, stance: &Stance, steer: f32) {
-    let head = vec3(3.4, 0.0, 4.6);
-    let bars = Turn3::about_z(steer);
     frame.solid(d, "quad_frame", Vec3::ZERO, Turn3::NONE);
     frame.solid(d, QUAD_PAINT[paint], Vec3::ZERO, Turn3::NONE);
-    frame.solid(d, "quad_bars", head, bars);
+    frame.solid(d, "quad_bars", QUAD_HEAD, Turn3::about_z(steer));
     corners(
         d,
         frame,
@@ -125,58 +150,23 @@ fn quad(d: &mut DrawList, frame: Frame, paint: usize, stance: &Stance, steer: f3
             shocks: [(2.0, 0.9); 2],
         },
     );
-    if stance.ridden {
-        let grips = |side: f32| head + bars.apply(vec3(-0.6, side * 3.4, 1.6));
-        let pegs = |side: f32| vec3(0.4, side * 3.0, -1.7);
-        rider(
-            d,
-            frame,
-            paint,
-            &Seat {
-                hips: QUAD.seat + vec3(0.0, 0.0, 0.6),
-                pitch: 0.42,
-                lean: stance.lean,
-                elbow: 0.9,
-            },
-            grips,
-            pegs,
-        );
-    }
 }
 
 fn bike(d: &mut DrawList, frame: Frame, paint: usize, stance: &Stance, steer: f32) {
     frame.solid(d, "bike_frame", Vec3::ZERO, Turn3::NONE);
     frame.solid(d, BIKE_PAINT[paint], Vec3::ZERO, Turn3::NONE);
     // The fork turns about its own line, and the hub slides along it.
-    let turned = Turn3::about(BIKE_FORK * -1.0, steer);
+    let turned = fork(steer);
     let (front, rear) = (stance.wheels[0], stance.wheels[1]);
     let hub = BIKE_HEAD + turned.apply(BIKE_FORK * (1.0 + front.lift / BIKE_FORK.z));
     frame.solid(d, "bike_fork", BIKE_HEAD, turned);
     frame.solid(d, BIKE_NOSE[paint], BIKE_HEAD, turned);
     frame.solid(d, "bike_legs", hub, turned);
     frame.solid(d, "bike_front", hub, turned * rolled(front.roll));
-    let bars = BIKE_HEAD + vec3(-0.2, 0.0, 0.5);
-    frame.solid(d, "bike_bars", bars, turned);
+    frame.solid(d, "bike_bars", BIKE_BARS, turned);
     let hub = BIKE.wheels[1].hub + vec3(0.0, 0.0, rear.lift);
     frame.solid(d, "bike_swing", BIKE_PIVOT, along(BIKE_PIVOT - hub));
     frame.solid(d, "bike_rear", hub, rolled(rear.roll));
-    if stance.ridden {
-        let grips = |side: f32| bars + turned.apply(vec3(-0.6, side * 3.1, 1.4));
-        let pegs = |side: f32| vec3(-1.2, side * 1.7, -1.5);
-        rider(
-            d,
-            frame,
-            paint,
-            &Seat {
-                hips: BIKE.seat + vec3(0.0, 0.0, 0.3),
-                pitch: 0.5,
-                lean: stance.lean,
-                elbow: 1.2,
-            },
-            grips,
-            pegs,
-        );
-    }
 }
 
 fn buggy(d: &mut DrawList, frame: Frame, paint: usize, stance: &Stance, steer: f32) {
@@ -194,32 +184,10 @@ fn buggy(d: &mut DrawList, frame: Frame, paint: usize, stance: &Stance, steer: f
             shocks: [(3.6, 1.3); 2],
         },
     );
-    // The column comes up and back, so the wheel in hand leans with it.
-    let middle = vec3(4.4, 0.0, 2.7);
-    let wheel = along(vec3(-2.6, 0.0, 2.6)) * Turn3::about(vec3(1.0, 0.0, 0.0), steer * -2.0);
-    frame.solid(d, "steering_wheel", middle, wheel);
-    if stance.ridden {
-        let grips = |side: f32| middle + wheel.apply(vec3(0.0, side * 1.5, 0.2));
-        let pegs = |side: f32| vec3(6.3, side * 1.2, -1.4);
-        let lean = stance.lean * 0.3;
-        rider(
-            d,
-            frame,
-            paint,
-            &Seat {
-                hips: vec3(-0.6, 0.0, 0.0),
-                pitch: -0.2,
-                lean,
-                elbow: 0.4,
-            },
-            grips,
-            pegs,
-        );
-    }
+    frame.solid(d, "steering_wheel", BUGGY_COLUMN, column(steer));
 }
 
 fn truck(d: &mut DrawList, frame: Frame, paint: usize, stance: &Stance) {
-    // Its glass is dark, so no driver is drawn.
     frame.solid(d, "truck_frame", Vec3::ZERO, Turn3::NONE);
     frame.solid(d, "truck_rig", Vec3::ZERO, Turn3::NONE);
     frame.solid(d, TRUCK_PAINT[paint], Vec3::ZERO, Turn3::NONE);
@@ -294,6 +262,24 @@ fn along(way: Vec3) -> Turn3 {
     Turn3::about(vec3(1.0, 0.0, 0.0), roll) * Turn3::about(vec3(0.0, 1.0, 0.0), tip)
 }
 
+/// The steering angle of a vehicle's front wheels as they are posed.
+fn steer_of(vehicle: &Vehicle, wheels: &[WheelPose]) -> f32 {
+    (vehicle.wheels.iter().zip(wheels))
+        .find(|(wheel, _)| wheel.steers)
+        .map_or(0.0, |(_, pose)| pose.steer)
+}
+
+/// How the bike's fork is turned: about its own line.
+fn fork(steer: f32) -> Turn3 {
+    Turn3::about(BIKE_FORK * -1.0, steer)
+}
+
+/// How the buggy's steering wheel is turned. Its column comes up and back, so
+/// the wheel in hand leans with it.
+fn column(steer: f32) -> Turn3 {
+    along(vec3(-2.6, 0.0, 2.6)) * Turn3::about(vec3(1.0, 0.0, 0.0), steer * -2.0)
+}
+
 /// Where a rider sits, how far they bend forward, and how far out their elbows are.
 struct Seat {
     hips: Vec3,
@@ -302,62 +288,93 @@ struct Seat {
     elbow: f32,
 }
 
-fn rider(
-    d: &mut DrawList,
-    frame: Frame,
-    paint: usize,
-    seat: &Seat,
-    grips: impl Fn(f32) -> Vec3,
-    pegs: impl Fn(f32) -> Vec3,
-) {
-    // Leaning, the hips shift under the shoulders; leaning forward also rises
-    // off the seat.
-    let hips = seat.hips
-        + vec3(
-            seat.lean.x * 1.2,
-            seat.lean.y * 0.9,
-            seat.lean.x.max(0.0) * 0.8,
-        );
-    let bend = Turn3::about(vec3(1.0, 0.0, 0.0), seat.lean.y * -0.35)
-        * Turn3::about(vec3(0.0, 1.0, 0.0), seat.pitch + seat.lean.x * 0.25);
-    frame.solid(d, RIDER[paint], hips, bend);
-    let neck = hips + bend.apply(vec3(0.0, 0.0, 5.1));
-    // The head stays up as the back bends.
-    let look = Turn3::about(vec3(0.0, 1.0, 0.0), seat.pitch * 0.3);
-    frame.solid(d, HELMET[paint], neck, look);
-    for side in [-1.0, 1.0] {
-        let shoulder = hips + bend.apply(vec3(0.0, side * 1.9, 4.2));
-        let out = vec3(-0.4, side * seat.elbow, -0.4);
-        limb(
-            d,
-            frame,
-            ["rider_upper", "rider_fore"],
-            [shoulder, grips(side)],
-            [UPPER, FORE],
-            out,
-        );
-        let hip = hips + vec3(0.2, side * 0.9, 0.0);
-        let knee = vec3(1.0, side * 0.35, 0.5);
-        limb(
-            d,
-            frame,
-            ["rider_thigh", "rider_shin"],
-            [hip, pegs(side)],
-            [THIGH, SHIN],
-            knee,
-        );
+/// The parts of a rider who sits on `vehicle`, from its chassis's origin, with
+/// their hands on its bars and their feet on its pegs. One in a truck, who is
+/// not drawn, sits as in the buggy.
+pub fn seated(vehicle: &Vehicle, lean: Vec2, wheels: &[WheelPose]) -> [Limb; LIMBS] {
+    let steer = steer_of(vehicle, wheels);
+    match vehicle.name {
+        name if name == QUAD.name => {
+            let bars = Turn3::about_z(steer);
+            sit(
+                &Seat {
+                    hips: QUAD.seat + vec3(0.0, 0.0, 0.6),
+                    pitch: 0.42,
+                    lean,
+                    elbow: 0.9,
+                },
+                |side| QUAD_HEAD + bars.apply(vec3(-0.6, side * 3.4, 1.6)),
+                |side| vec3(0.4, side * 3.0, -1.7),
+            )
+        }
+        name if name == BIKE.name => {
+            let turned = fork(steer);
+            sit(
+                &Seat {
+                    hips: BIKE.seat + vec3(0.0, 0.0, 0.3),
+                    pitch: 0.5,
+                    lean,
+                    elbow: 1.2,
+                },
+                |side| BIKE_BARS + turned.apply(vec3(-0.6, side * 3.1, 1.4)),
+                |side| vec3(-1.2, side * 1.7, -1.5),
+            )
+        }
+        _ => {
+            let wheel = column(steer);
+            let mut sits = sit(
+                &Seat {
+                    hips: vec3(-0.6, 0.0, 0.0),
+                    pitch: -0.2,
+                    lean: lean * 0.3,
+                    elbow: 0.4,
+                },
+                |side| BUGGY_COLUMN + wheel.apply(vec3(0.0, side * 1.5, 0.2)),
+                |side| vec3(6.3, side * 1.2, -1.4),
+            );
+            for limb in &mut sits {
+                limb.at = limb.at + vehicle.seat;
+            }
+            sits
+        }
     }
 }
 
+fn sit(seat: &Seat, grips: impl Fn(f32) -> Vec3, pegs: impl Fn(f32) -> Vec3) -> [Limb; LIMBS] {
+    // Leaning, the hips shift under the shoulders. Forward they rise off the
+    // seat and the chest goes over the bars; back they go out over the rear
+    // wheels with the arms straight.
+    let (ahead, back) = (seat.lean.x.max(0.0), (-seat.lean.x).max(0.0));
+    let hips = seat.hips
+        + vec3(
+            ahead * 1.6 - back * 1.9,
+            seat.lean.y * 0.9,
+            ahead * 1.2 - back * 0.2,
+        );
+    let pitch = seat.pitch + ahead * 0.35 + back * 0.18;
+    let bend = Turn3::about(vec3(1.0, 0.0, 0.0), seat.lean.y * -0.35)
+        * Turn3::about(vec3(0.0, 1.0, 0.0), pitch);
+    let none = Limb { at: hips, turn: bend };
+    let mut limbs = [none; LIMBS];
+    limbs[1] = Limb {
+        at: hips + bend.apply(vec3(0.0, 0.0, LENGTHS[0])),
+        // The head stays up as the back bends.
+        turn: Turn3::about(vec3(0.0, 1.0, 0.0), seat.pitch * 0.3),
+    };
+    for (side, from) in [-1.0, 1.0].into_iter().zip(SIDES) {
+        let shoulder = hips + bend.apply(vec3(0.0, side * 1.9, 4.2));
+        let out = vec3(-0.4, side * seat.elbow, -0.4);
+        let arm = bent([shoulder, grips(side)], [UPPER, FORE], out);
+        let hip = hips + vec3(0.2, side * 0.9, 0.0);
+        let knee = vec3(1.0, side * 0.35, 0.5);
+        let leg = bent([hip, pegs(side)], [THIGH, SHIN], knee);
+        limbs[from..from + 4].copy_from_slice(&[arm[0], arm[1], leg[0], leg[1]]);
+    }
+    limbs
+}
+
 /// Two parts of a limb from one place to another, its joint toward `out`.
-fn limb(
-    d: &mut DrawList,
-    frame: Frame,
-    names: [&'static str; 2],
-    ends: [Vec3; 2],
-    lengths: [f32; 2],
-    out: Vec3,
-) {
+fn bent(ends: [Vec3; 2], lengths: [f32; 2], out: Vec3) -> [Limb; 2] {
     let [from, to] = ends;
     let [a, b] = lengths;
     let reach = to - from;
@@ -367,6 +384,32 @@ fn limb(
     let off = (a * a - along_way * along_way).max(0.0).sqrt();
     let square = out - way * out.dot(way);
     let joint = from + way * along_way + square * (off / square.length().max(1e-3));
-    frame.solid(d, names[0], from, along(joint - from));
-    frame.solid(d, names[1], joint, along(to - joint));
+    [
+        Limb { at: from, turn: along(joint - from) },
+        Limb { at: joint, turn: along(to - joint) },
+    ]
+}
+
+/// Parts given from an origin, in the scene.
+pub fn placed(limbs: &[Limb; LIMBS], pos: Vec3, turn: Turn3) -> [Limb; LIMBS] {
+    limbs.map(|limb| Limb {
+        at: pos + turn.apply(limb.at),
+        turn: turn * limb.turn,
+    })
+}
+
+/// Draws a rider in the paint of their vehicle, wherever their parts are, each
+/// tagged `tag` with `id`.
+pub fn draw_rider(
+    d: &mut DrawList,
+    paint: usize,
+    limbs: &[Limb; LIMBS],
+    tag: &'static str,
+    id: u32,
+) {
+    let arm_and_leg = ["rider_upper", "rider_fore", "rider_thigh", "rider_shin"];
+    let names = [RIDER[paint], HELMET[paint]].into_iter().chain(arm_and_leg).chain(arm_and_leg);
+    for (name, limb) in names.zip(limbs) {
+        d.solid(name, limb.at).orient(limb.turn).tag(tag, id);
+    }
 }

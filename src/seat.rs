@@ -11,8 +11,9 @@ use engine::prelude::*;
 use physics::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::crash::{self, Rider};
 use crate::ride::{self, Controls, Kind, Ride};
-use crate::{CANVAS_SIZE, Event, HUD_INK, Tuning, World, garage};
+use crate::{CANVAS_SIZE, Event, HUD_INK, LEAN_BACK, LEAN_FORWARD, Tuning, World, garage};
 
 /// The most players of a match: a paint each, `garage::PAINTS`.
 pub const SEATS: usize = garage::PAINTS.len();
@@ -23,6 +24,10 @@ const TAKEN: f32 = 35.0;
 const CHANGE_SPEED: f32 = 30.0;
 /// How far above the ground the new one is put, which falls onto its springs.
 const CHANGE_DROP: f32 = 1.0;
+
+/// Up to this many steps after its wheels left the ground, the gas or the brake
+/// pressed is still that, and not a lean: a hop over a bump is no jump.
+const HOP: u32 = 5;
 
 /// Each seat's color in the HUD: its paint, light enough to read on the land.
 const INKS: [Color; SEATS] = [
@@ -43,6 +48,14 @@ pub struct Seat {
     pub ride: Ride,
     /// Whether they have touched a button, and so sit on it.
     pub ridden: bool,
+    /// Whether they are on it, or a crash has thrown them off.
+    pub rider: Rider,
+    /// Whether the gas and the brake have been held since the wheels were on the
+    /// ground. One pressed in the air is the rider's lean.
+    pub held: (bool, bool),
+    /// How hard the chassis was stopped in the last step as it came down, in
+    /// units a second: 0 but for a crash.
+    pub jolt: f32,
     /// The way their camera looks, seen from above, which turns after the vehicle.
     pub view: f32,
     /// The height their camera follows, which smooths the bumps out.
@@ -56,26 +69,34 @@ impl Seat {
         Seat {
             ride,
             ridden: false,
+            rider: Rider::On,
+            held: (false, false),
+            jolt: 0.0,
             view: turn.heading(),
             view_z: ground.z + kind.vehicle().stands(),
         }
     }
 
-    /// Turns the camera after the vehicle, for one step.
-    fn follow(&mut self, body: &Body3, camera_turn: f32) {
+    /// Turns the camera after the vehicle, for one step. It looks the same way
+    /// while its rider is off, `at` the place it follows.
+    fn follow(&mut self, body: &Body3, at: Vec3, camera_turn: f32) {
         let going = body.vel.ground();
         let ahead = body.turn.apply(vec3(1.0, 0.0, 0.0)).ground();
         // Between the way it faces and the way it goes, so a slide shows. One
         // on its end or going backward leaves the view as it is.
-        if ahead.length() > 0.3 {
+        // In a jump it is the way it goes alone, whichever way a flip has its nose.
+        let jumps = self.ride.air > ride::LANDING_AIR;
+        if ahead.length() > 0.3 && self.rider == Rider::On && !(jumps && going.length() < 40.0) {
             let mut way = ahead.normalized();
-            if going.dot(way) > 40.0 {
+            if jumps {
+                way = going.normalized();
+            } else if going.dot(way) > 40.0 {
                 way = (way + going.normalized()).normalized();
             }
             let share = camera_turn * DT;
             self.view = ride::wrapped(self.view + ride::wrapped(way.angle() - self.view) * share);
         }
-        self.view_z += (body.pos.z - self.view_z) * (8.0 * DT);
+        self.view_z += (at.z - self.view_z) * (8.0 * DT);
     }
 }
 
@@ -99,6 +120,7 @@ fn first_kind(seat: usize, tuning: &Tuning) -> Kind {
 /// Whether any button that drives is held.
 fn touched(input: &Input) -> bool {
     input.up || input.down || input.left || input.right || input.a || input.b || input.start
+        || input.held(LEAN_FORWARD) || input.held(LEAN_BACK)
 }
 
 /// A vehicle's box seen from above: its middle, the way it faces and its half
@@ -174,6 +196,7 @@ impl World {
             let vehicle = seat as u32;
             if input.away && self.seats[seat].is_some() {
                 self.physics.remove(vehicle);
+                crash::clear(&mut self.physics, seat);
                 self.seats[seat] = None;
                 events.push(Event::Left { vehicle });
             } else if !input.away && self.seats[seat].is_none() {
@@ -194,7 +217,7 @@ impl World {
         let (player, body) = (self.seat(seat)?, self.physics.body(seat as u32)?);
         let ride = &player.ride;
         let up = body.turn.apply(vec3(0.0, 0.0, 1.0)).z;
-        let stands = ride.air == 0 && ride.righting == 0 && up > 0.7;
+        let stands = ride.air == 0 && ride.righting == 0 && up > 0.7 && player.rider == Rider::On;
         if !stands || body.vel.length() > CHANGE_SPEED {
             return None;
         }
@@ -240,14 +263,21 @@ impl World {
             let Some(player) = &mut self.seats[index] else {
                 continue;
             };
-            let (vehicle, ride) = (index as u32, &mut player.ride);
+            let vehicle = index as u32;
+            let controls = player.controls(input);
+            let ride = &mut player.ride;
             let was = ride.righting;
             let handling = self.tuning.handling(ride.kind);
-            if let Some(landing) = ride.step(&mut self.physics, &controls(input), handling) {
-                let (air, speed) = (landing.air, landing.speed);
-                events.push(Event::Landed { vehicle, air, speed });
+            if let Some(landing) = ride.step(&mut self.physics, &controls, handling) {
+                let (air, speed, into, angle) =
+                    (landing.air, landing.speed, landing.into, landing.angle);
+                events.push(Event::Landed { vehicle, air, speed, into, angle });
+                let map = self.start.map();
+                if crash::land(index, player, &mut self.physics, &self.tuning, map, &landing) {
+                    events.push(Event::Thrown { vehicle, into, angle });
+                }
             }
-            if ride.righting > was {
+            if player.ride.righting > was {
                 events.push(Event::Righted { vehicle });
             }
         }
@@ -264,22 +294,25 @@ impl World {
                 let (ground, turn) = self.clear_slot(seat);
                 if let Some(player) = &mut self.seats[seat] {
                     player.ride.place(&mut self.physics, ground, turn);
+                    player.rider = Rider::On;
                 }
+                crash::clear(&mut self.physics, seat);
                 events.push(Event::Returned { vehicle });
             }
+            let at = self.followed(seat);
             if let (Some(player), Some(body)) = (&mut self.seats[seat], self.physics.body(vehicle)) {
-                player.follow(body, self.tuning.camera_turn);
+                player.follow(body, at.unwrap_or(body.pos), self.tuning.camera_turn);
             }
         }
     }
 
-    /// A seat's camera: behind its vehicle and above it, and nearer where
+    /// A seat's camera: behind its vehicle, or its rider while they are off it, and above, and nearer where
     /// something stands between them. A seat no one plays sees its place.
     pub fn camera_of(&self, seat: usize) -> Camera3 {
         let body = self.physics.body(seat as u32);
-        let (at, view, length) = match (self.seat(seat), body) {
-            (Some(player), Some(body)) => (
-                body.pos.ground().at_height(player.view_z + 6.0),
+        let (at, view, length) = match (self.seat(seat), self.followed(seat)) {
+            (Some(player), Some(at)) => (
+                at.ground().at_height(player.view_z + 6.0),
                 player.view,
                 player.ride.vehicle().chassis.x,
             ),
@@ -290,7 +323,7 @@ impl World {
         };
         let back = Vec2::from_angle(view) * -(self.tuning.camera_back + length);
         let wanted = back.at_height(self.tuning.camera_up + length * 0.3);
-        let share = match self.physics.ray(at, at + wanted, body.map(|body| body.id)) {
+        let share = match crash::ray_past_riders(&self.physics, at, at + wanted, body.map(|body| body.id)) {
             Some(hit) => (hit.distance / wanted.length() * 0.9).max(0.2),
             None => 1.0,
         };
@@ -353,13 +386,36 @@ impl World {
     }
 }
 
-fn controls(input: &Input) -> Controls {
-    let gas = input.up || input.a;
-    Controls {
-        throttle: f32::from(gas) - f32::from(input.down),
-        steer: input.axis_x(),
-        pitch: -input.axis_y(),
-        slide: input.b,
-        right: input.b,
+impl Seat {
+    /// What a player's buttons ask of their vehicle in this step. Up and down
+    /// are the gas and the brake with wheels on the ground. Pressed in the air
+    /// they are the rider's lean, as the two buttons and the stick for it are
+    /// anywhere; still held from the ground they only tip the nose a little, so
+    /// one who keeps the gas on over a jump is not put on their head.
+    fn controls(&mut self, input: &Input) -> Controls {
+        if self.rider != Rider::On {
+            // The rear wheels lock, so it does not roll far from them.
+            let loose = matches!(self.rider, Rider::Down { .. });
+            return Controls { slide: true, loose, ..Controls::default() };
+        }
+        if self.ride.air <= HOP {
+            self.held = (input.up, input.down);
+        } else {
+            self.held = (self.held.0 && input.up, self.held.1 && input.down);
+        }
+        let toward = |forward: bool, back: bool| f32::from(forward) - f32::from(back);
+        let pressed = toward(input.up && !self.held.0, input.down && !self.held.1);
+        let asked = toward(input.held(LEAN_FORWARD), input.held(LEAN_BACK));
+        let stick = f32::from(input.aim.1) / -127.0;
+        let gas = input.up || input.a;
+        Controls {
+            throttle: f32::from(gas) - f32::from(input.down),
+            steer: input.axis_x(),
+            pitch: toward(self.held.0, self.held.1),
+            lean: (pressed + asked + stick).clamp(-1.0, 1.0),
+            slide: input.b,
+            right: input.b,
+            loose: false,
+        }
     }
 }

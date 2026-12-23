@@ -13,7 +13,8 @@
 
 use std::time::{Duration, Instant};
 
-use atv::{SEATS, Start, Tuning, World};
+use atv::crash::is_part;
+use atv::{LEAN_BACK, LEAN_FORWARD, SEATS, Start, Tuning, World};
 use engine::prelude::*;
 use net::{DirectRelay, PacketHub, Rollback, RollbackLink};
 
@@ -36,8 +37,33 @@ fn held(seat: u32, frame: u64) -> Input {
     }
 }
 
+/// The same with a lean held for long, so whoever is in the air comes down wrong.
+fn reckless(seat: u32, frame: u64) -> Input {
+    let lean = if (frame + u64::from(seat) * 11) % 160 < 80 { LEAN_BACK } else { LEAN_FORWARD };
+    Input { up: true, down: false, start: false, ..held(seat, frame) }.holding(lean)
+}
+
+/// All six in the air over the middle, each turned over another way and with no
+/// one strapped in, so every rider is down at once.
+fn all_falling() -> World {
+    let mut tuning = Tuning { start: Start::Middle, ..Tuning::default() };
+    for handling in [&mut tuning.quad, &mut tuning.bike, &mut tuning.buggy, &mut tuning.truck] {
+        (handling.land_angle, handling.land_speed) = (0.5, 100.0);
+    }
+    let mut world = World::new(1, tuning);
+    for seat in 0..SEATS {
+        let at = world.body_of(seat).pos + vec3(0.0, 0.0, 60.0);
+        let turn = Turn3::about(vec3(1.0, seat as f32, 0.3), 1.0 + seat as f32 * 0.4);
+        world.physics.place(seat as u32, at, turn);
+        world.physics.set_velocity(seat as u32, vec3(90.0, 10.0 * seat as f32, 0.0));
+    }
+    world
+}
+
 struct Client {
     seat: u32,
+    /// What its driver holds at a frame.
+    held: fn(u32, u64) -> Input,
     link: RollbackLink<World, DirectRelay<net::MemoryPackets>>,
     settled: Vec<Vec<Input>>,
     again: u64,
@@ -47,7 +73,13 @@ struct Client {
 }
 
 impl Client {
-    fn new(hub: &PacketHub, players: u32, seat: u32, start: &World) -> Client {
+    fn new(
+        hub: &PacketHub,
+        players: u32,
+        seat: u32,
+        start: &World,
+        held: fn(u32, u64) -> Input,
+    ) -> Client {
         let relay = DirectRelay::new(SEATS as u32, seat, 7, hub.packets(seat));
         let mut rollback = Rollback::new(SEATS as u32, seat, World::ROLLBACK_DELAY, WINDOW);
         for away in players..SEATS as u32 {
@@ -55,6 +87,7 @@ impl Client {
         }
         Client {
             seat,
+            held,
             link: RollbackLink::new(rollback, relay, start.clone()),
             settled: Vec::new(),
             again: 0,
@@ -75,20 +108,30 @@ impl Client {
         self.again += again;
         self.deepest = self.deepest.max(again);
         if self.link.frame() < end {
-            let local = held(self.seat, self.link.frame());
+            let local = (self.held)(self.seat, self.link.frame());
             self.link.step(local, &mut events, &mut self.settled);
         }
         self.took.push(began.elapsed());
     }
 }
 
-/// `players` clients that play `end` frames from `start`, their packets two to
+/// `players` clients that play `end` frames, their packets two to
 /// six ticks late and a tenth of them lost.
 fn played(players: u32, end: u64, start: Start) -> Vec<Client> {
-    let world = World::new(1, Tuning { start, ..Tuning::default() });
+    played_by(players, end, World::new(1, Tuning { start, ..Tuning::default() }), held).0
+}
+
+/// The same with drivers who hold what `held` says, and the frames at which a
+/// rider was down.
+fn played_by(
+    players: u32,
+    end: u64,
+    world: World,
+    held: fn(u32, u64) -> Input,
+) -> (Vec<Client>, u32) {
     let hub = PacketHub::new(SEATS as u32, 11, (2, 6), 100);
     let mut clients: Vec<Client> =
-        (0..players).map(|seat| Client::new(&hub, players, seat, &world)).collect();
+        (0..players).map(|seat| Client::new(&hub, players, seat, &world, held)).collect();
     for _ in 0..end * 4 {
         if clients.iter().all(|client| client.done(end)) {
             break;
@@ -102,8 +145,10 @@ fn played(players: u32, end: u64, start: Start) -> Vec<Client> {
     let first = &clients[0].settled;
     assert!(clients.iter().all(|client| client.settled == *first));
     let mut state = world;
+    let mut down = 0;
     for inputs in first {
         state.step_players(inputs, &mut Vec::new());
+        down += u32::from(state.physics.bodies().any(|body| is_part(body.id)));
     }
     for client in &clients {
         assert_eq!(client.link.rollback().desync(), None);
@@ -117,7 +162,7 @@ fn played(players: u32, end: u64, start: Start) -> Vec<Client> {
         );
     }
     assert_eq!(state.riding().count(), players as usize);
-    clients
+    (clients, down)
 }
 
 #[test]
@@ -128,6 +173,12 @@ fn two_players_who_guess_wrong_end_on_one_world() {
 #[test]
 fn six_players_who_guess_wrong_end_on_one_world() {
     played(6, 300, Start::Middle);
+}
+
+#[test]
+fn six_players_who_crash_end_on_one_world() {
+    let (_, down) = played_by(6, 420, all_falling(), reckless);
+    assert!(down > 72, "a rider is down in only {down} frames");
 }
 
 #[test]
@@ -159,10 +210,14 @@ fn what_a_match_costs_for_two_and_for_six() {
     // The link is late and loses by a seed, so every run has the same frames,
     // and the least time of each is what it costs with nothing else running.
     println!("players  again/frame  deepest  mean ms  longest ms");
-    for players in [2, 6] {
-        let mut clients = played(players, 900, Start::Middle);
+    let middle = |players| move || played(players, 900, Start::Middle);
+    // The last is every rider down at once, most of the time they are in it.
+    let crash = || played_by(6, 130, all_falling(), reckless).0;
+    let matches: [(u32, &dyn Fn() -> Vec<Client>); 3] = [(2, &middle(2)), (6, &middle(6)), (6, &crash)];
+    for (players, play) in matches {
+        let mut clients = play();
         for _ in 0..4 {
-            for (client, again) in clients.iter_mut().zip(played(players, 900, Start::Middle)) {
+            for (client, again) in clients.iter_mut().zip(play()) {
                 assert_eq!((client.again, client.took.len()), (again.again, again.took.len()));
                 for (least, took) in client.took.iter_mut().zip(again.took) {
                     *least = took.min(*least);

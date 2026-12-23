@@ -11,6 +11,11 @@ v0.3, dated today, and commits nothing. -->
 
 ## Gameplay
 
+- Land too hard, on the nose, on the side or on the back, and the rider of the quad or the bike is thrown off and tumbles. They get back on after a moment, or sooner with X, or B on a gamepad.
+- Lean forward with E and back with Q, or with the right stick, or RB and LB, of a gamepad. In the air the nose turns for as long as the rider leans and stays where they let go: match the slope to land clean, or go all the way round.
+- Up and down pressed in the air lean too. Up held since the ground is still the gas.
+- On the ground a lean moves the rider's weight, which lifts or dips the nose off a crest.
+
 ## Interface
 
 ## Fixes

@@ -10,12 +10,14 @@ use physics::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use course::COURSE;
+use crash::Rider;
 use ride::{Handling, Kind, Ride};
 pub use seat::{SEATS, Seat};
 pub use start::{Map, Start};
 
 pub mod basin;
 pub mod course;
+pub mod crash;
 pub mod garage;
 pub mod ride;
 pub mod seat;
@@ -54,7 +56,14 @@ pub const TINT: (Color, Color) =
 
 const HUD_INK: Color = Color::hex(0xff_f4_d8);
 
-const BAR: HintBar = HintBar::new(Rect::new(0.0, 349.0, 640.0, 11.0));
+const BAR: HintBar = HintBar {
+    actions: World::ACTIONS,
+    ..HintBar::new(Rect::new(0.0, 349.0, 640.0, 11.0))
+};
+
+/// The rider's weight forward and back, on the ground and in the air.
+pub const LEAN_FORWARD: Act = Act::of(World::ACTIONS, "lean_forward");
+pub const LEAN_BACK: Act = Act::of(World::ACTIONS, "lean_back");
 
 /// The numbers a person tunes while watching.
 ///
@@ -71,6 +80,9 @@ pub struct Tuning {
     pub camera_up: f32,
     pub camera_turn: f32,
     pub camera_angle: f32,
+    pub crash_toss: f32,
+    pub crash_least: f32,
+    pub crash_most: f32,
     pub quad: Handling,
     pub bike: Handling,
     pub buggy: Handling,
@@ -103,8 +115,14 @@ impl Default for Tuning {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
-    /// It touched down after `air` steps, falling at `speed`.
-    Landed { vehicle: u32, air: u32, speed: f32 },
+    /// It touched down after `air` steps, falling at `speed`, `into` the ground's
+    /// slope as fast as this and its wheels off it by `angle`, in radians.
+    Landed { vehicle: u32, air: u32, speed: f32, into: f32, angle: f32 },
+    /// It came down too hard, too far off the slope or not on its wheels, and
+    /// threw its rider.
+    Thrown { vehicle: u32, into: f32, angle: f32 },
+    /// Its rider is on it again.
+    BackOn { vehicle: u32 },
     /// Its chassis struck body `other`: the course, or another vehicle.
     Struck { vehicle: u32, other: u32, speed: f32 },
     /// It lay still and is being put back on its wheels.
@@ -193,6 +211,13 @@ impl Game for World {
     /// Every file in `assets/`, listed beside the vehicles that use them.
     const ASSETS: &'static [AssetFile<'static>] = garage::ASSETS;
 
+    /// The rider's lean, which the right stick is too.
+    const ACTIONS: &'static [Action] = &[
+        Action::new("lean_forward", "Lean forward").key(Bind::E).pad(Bind::PadRB),
+        Action::new("lean_back", "Lean back").key(Bind::Q).pad(Bind::PadLB),
+    ];
+    const AIM: bool = true;
+
     type Tuning = Tuning;
     type Event = Event;
     type Frame = DrawList;
@@ -234,9 +259,15 @@ impl Game for World {
         for (seat, input) in inputs.iter().enumerate() {
             self.press(seat, input, events);
         }
+        self.falls(&inputs.map(|input| input.b), events);
         self.drive(&inputs, events);
-        for hit in self.physics.step() {
-            if hit.speed >= STRIKE_SPEED {
+        let before = std::array::from_fn(|seat| {
+            self.physics.body(seat as u32).map_or(Vec3::ZERO, |body| body.vel)
+        });
+        let hits = self.physics.step();
+        self.feel_jolts(&hits, &before);
+        for hit in hits {
+            if hit.speed >= STRIKE_SPEED && hit.a < SEATS as u32 && !crash::is_part(hit.b) {
                 let (vehicle, other, speed) = (hit.a, hit.b, hit.speed);
                 events.push(Event::Struck { vehicle, other, speed });
             }
@@ -273,9 +304,12 @@ impl Game for World {
                 wheels: &player.ride.poses(),
                 lean: player.ride.lean,
                 // One no one has touched stands empty, but never one's own.
-                ridden: player.ridden || other == seat,
+                ridden: (player.ridden || other == seat) && player.rider == Rider::On,
             };
             garage::draw_vehicle(d, player.ride.vehicle(), other, &stance, other as u32);
+            if let Some(limbs) = self.off_it(other) {
+                garage::draw_rider(d, other, &limbs, "rider", other as u32);
+            }
         }
         d.end_scene();
         d.finish().graded(GRADE);
@@ -305,6 +339,19 @@ impl Game for World {
             let (played, there) = (self.seat(seat).is_some(), self.physics.body(seat as u32).is_some());
             if played != there {
                 return Err(format!("seat {seat} is played: {played}, and has a vehicle: {there}"));
+            }
+            // A thrown rider's parts are in the physics while they are down, and
+            // no other's.
+            let down = self.seat(seat).is_some_and(|player| matches!(player.rider, Rider::Down { .. }));
+            let parts = (0..garage::LIMBS)
+                .filter_map(|limb| self.physics.body(crash::part(seat, limb)))
+                .collect::<Vec<_>>();
+            if parts.len() != if down { garage::LIMBS } else { 0 } {
+                return Err(format!("seat {seat} is down: {down}, with {} parts", parts.len()));
+            }
+            let wild = |part: &&&Body3| !part.pos.is_finite() || part.vel.length() > 1500.0;
+            if let Some(wild) = parts.iter().find(wild) {
+                return Err(format!("a part of seat {seat}'s rider goes {:?}", wild.vel));
             }
         }
         for (_, player, body) in self.riding() {
@@ -348,6 +395,7 @@ impl Game for World {
                 goals.reach("in_the_canyon", pos.z < -50.0);
             }
         }
+        goals.reach("thrown", self.riding().any(|(_, player, _)| player.rider != Rider::On));
         goals.reach("righted", self.riding().any(|(_, player, _)| player.ride.righting > 0));
     }
 
@@ -355,12 +403,12 @@ impl Game for World {
     fn next_move(&self, rng: &mut Rng) -> Option<Move> {
         let held = [
             "up", "up", "up+left", "up+right", "a+down", "up+right+b", "up+left+b", "down",
-            "down+left", "right",
+            "down+left", "right", "a+lean_back", "a+lean_forward", "lean_forward",
         ];
         let swap = if rng.chance(0.08) { "start wait " } else { "" };
         let frames = rng.range_i32(15, 200);
         let script = format!("{swap}{}:{frames}", held[rng.index(held.len())]);
-        let script = Script::parse_inline(&script)
+        let script = Script::parse_for::<World>(&script)
             .unwrap_or_else(|error| panic!("a stretch of driving is a script: {error:?}"));
         Some(Move::new(script))
     }
@@ -372,15 +420,23 @@ impl World {
         let Some(player) = self.seat(seat) else {
             return hints;
         };
+        if player.rider != Rider::On {
+            if matches!(player.rider, Rider::Down { .. }) {
+                hints.push(Hint::key(buttons::B, "get back on"));
+            }
+            return BAR.fit(hints);
+        }
         if player.ride.lies > 10 {
             hints.push(Hint::key(buttons::B, "get back up"));
         } else if player.ride.air > 15 {
-            hints.push(Hint::key("^v", "tip the nose"));
+            hints.push(Hint::key("^v", "lean forward and back"));
         } else {
             hints.push(Hint::key(buttons::A, "gas"));
             hints.push(Hint::key("v", "brake"));
             hints.push(Hint::key("<>", "steer"));
             hints.push(Hint::key(buttons::B, "slide"));
+            hints.push(Hint::key("{lean_back}", "lean back"));
+            hints.push(Hint::key("{lean_forward}", "forward"));
         }
         if self.next_kind(seat).is_some() {
             hints.push(Hint::key(buttons::START, "next vehicle"));

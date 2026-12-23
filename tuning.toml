@@ -12,6 +12,11 @@ camera_up = 20.0        # units above it
 camera_turn = 4.0       # how quickly the view turns after it, a second
 camera_angle = 1.0      # radians from the top of the view to the bottom
 
+crash_toss = 32.0       # how hard a crash throws a rider up, units a second
+crash_least = 1.2       # seconds a thrown rider is down for at least: after them
+                        # they get back on once they lie still, or when asked
+crash_most = 3.0        # and at most
+
 # How each vehicle drives.
 #
 # mass            kilograms
@@ -29,8 +34,17 @@ camera_angle = 1.0      # radians from the top of the view to the bottom
 # bump_load       its spring's force at full bump, in weights at rest
 # damp_bump/droop dampers pressing in and letting out, 1 is critical
 # roll, squat     how much corners lean it, and speed pitches it, 0 to 1
-# air_level       how firmly it finds its level in the air, radians a second
-# air_pitch       how far the driver tips its nose in the air, radians
+# air_level       how firmly it finds its level in the air, radians a second,
+#                 until the rider leans and sets the nose themselves
+# air_pitch       how far the gas or the brake held from the ground tips it, radians
+# air_follow      how much of its path the nose finds by itself in a jump: at 1 it
+#                 lands every slope with no lean, at 0 it stays level
+# lean_turn       how fast a rider who leans turns the nose in the air, radians a second
+# lean_shift      how much of an end's weight their lean moves on the ground, 0 to 1
+# land_angle      the furthest off the ground's slope it lands, in radians, and
+# land_speed      the hardest into the ground, in units a second, before the rider
+#                 is thrown. Each leaves less room for the other: a landing at
+#                 0.7 of both is the edge. 0 in either never throws, strapped in
 # balance         how firmly a rider holds it up, radians a second; 0 on four wheels
 # steady          how firmly it turns only as its front wheels point, a second
 
@@ -56,7 +70,12 @@ damp_droop = 0.9
 roll = 0.35
 squat = 0.5
 air_level = 3.0
-air_pitch = 0.3
+air_pitch = 0.12
+air_follow = 0.2
+lean_turn = 3.6
+lean_shift = 0.35
+land_angle = 0.65
+land_speed = 150.0
 balance = 0.0
 steady = 3.0
 
@@ -82,7 +101,12 @@ damp_droop = 0.9
 roll = 1.0
 squat = 0.5
 air_level = 4.0
-air_pitch = 0.35
+air_pitch = 0.12
+air_follow = 0.2
+lean_turn = 4.6
+lean_shift = 0.4
+land_angle = 0.65
+land_speed = 160.0
 balance = 12.0
 steady = 8.0
 
@@ -108,7 +132,12 @@ damp_droop = 0.9
 roll = 0.3
 squat = 0.5
 air_level = 2.5
-air_pitch = 0.2
+air_pitch = 0.1
+air_follow = 0.4
+lean_turn = 2.2
+lean_shift = 0.15
+land_angle = 0.0
+land_speed = 0.0
 balance = 0.0
 steady = 4.0
 
@@ -135,5 +164,10 @@ roll = 0.5
 squat = 0.5
 air_level = 2.0
 air_pitch = 0.12
+air_follow = 0.5
+lean_turn = 1.2
+lean_shift = 0.08
+land_angle = 0.0
+land_speed = 0.0
 balance = 0.0
 steady = 3.0
