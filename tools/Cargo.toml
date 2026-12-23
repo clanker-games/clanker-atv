@@ -25,7 +25,9 @@ test = false
 
 [dependencies]
 atv.workspace = true
-play.workspace = true
+# `direct`: a rollback match is played player to player, found through the hub
+# (the engine's A128, A140), on the desktop and in the browser.
+play = { workspace = true, features = ["direct"] }
 
 # The tools that run on this machine only. `player` also builds for the browser,
 # where these are not needed.

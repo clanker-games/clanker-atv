@@ -81,7 +81,7 @@ fn the_rest_height_is_the_garage_s_whatever_the_springs() {
 fn a_vehicle_dropped_settles_on_its_springs() {
     for kind in Kind::ALL {
         let mut world = World::new(1, tuning(kind, Start::Flat));
-        let id = world.driven;
+        let id = 0;
         let up = world.body().pos + vec3(0.0, 0.0, 12.0);
         world.physics.place(id, up, Turn3::NONE);
         let mut events = Vec::new();
@@ -155,7 +155,7 @@ fn the_driver_tips_the_nose_in_the_air() {
         // At speed, put high in the air, and held so for half a second.
         let nose = |held: &str| {
             let mut world = play(tuning(kind, Start::Flat), "a:120", |_, _| {}).0;
-            let id = world.driven;
+            let id = 0;
             world.physics.place(id, vec3(400.0, 1000.0, 120.0), Turn3::NONE);
             let script = Script::parse_inline(&format!("{held}:30")).unwrap();
             let run = Run::from_state(world, 0, script);
@@ -315,7 +315,7 @@ fn one_on_its_back_is_put_back_on_its_wheels() {
         for (input, within) in [(Input::NONE, 330), (Input { b: true, ..Input::NONE }, 220)] {
             for tilt in [std::f32::consts::PI, 1.7, -1.7] {
                 let mut world = World::new(1, tuning(kind, Start::Flat));
-                let id = world.driven;
+                let id = 0;
                 let over = Turn3::about(vec3(1.0, 0.0, 0.0), tilt);
                 world.physics.place(id, vec3(400.0, 400.0, 14.0), over);
                 let mut events = Vec::new();
@@ -338,9 +338,13 @@ fn the_truck_shoves_and_the_bike_does_not() {
         let mut world = World::new(1, tuning(kind, Start::Flat));
         let other = 2;
         let across = Turn3::about_z(std::f32::consts::FRAC_PI_2);
-        let mut ride = world.rides[other].clone();
-        ride.place(&mut world.physics, vec3(700.0, 300.0, 0.0), across);
-        world.rides[other] = ride;
+        let place = Kind::Buggy.vehicle().stands();
+        // Seat 2 in a buggy, whatever the first is in.
+        world.physics.remove(other as u32);
+        let handling = world.tuning.buggy.clone();
+        let ride = Ride::new(Kind::Buggy, &mut world.physics, other as u32, vec3(700.0, 300.0, 0.0), across, &handling);
+        assert!((world.body_of(other).pos.z - place).abs() < 0.01);
+        world.seats[other].as_mut().expect("the third seat").ride = ride;
         let mut events = Vec::new();
         for _ in 0..400 {
             world.step(&Input { up: true, ..Input::NONE }, &mut events);

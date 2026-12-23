@@ -12,8 +12,11 @@ engine.workspace = true
 physics = { workspace = true, features = ["3d"] }
 serde.workspace = true
 
-# Not limited.
+# Not limited. `net` is for `tests/rollback.rs`, clients of a rollback match
+# over the engine's link in memory.
 [dev-dependencies]
+net.workspace = true
+serde_json = "=1.0.154"
 
 [lints]
 workspace = true
@@ -29,6 +32,7 @@ members = ["tools"]
 [workspace.dependencies]
 engine = { path = "../clanker-engine/crates/engine" }
 physics = { path = "../clanker-engine/crates/physics" }
+net = { path = "../clanker-engine/crates/net" }
 sim = { path = "../clanker-engine/crates/sim" }
 play = { path = "../clanker-engine/crates/play" }
 ship = { path = "../clanker-engine/crates/ship" }
@@ -56,4 +60,4 @@ opt-level = 0
 # The engine's commit this game is built with, which CI checks out beside it.
 # `cargo ship pin` writes it (A99).
 [workspace.metadata.engine]
-rev = "1800b6abc68ce5a0776172a66a30966e3d2eff0a"
+rev = "6f838604fae8d7a3ffaa9274c8f5fdaee81d9772"

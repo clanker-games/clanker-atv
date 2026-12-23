@@ -16,7 +16,7 @@ What the owner has said is under "Decided". All else is a suggestion until the o
 
 ## Suggested
 
-- Players: two to six in a rollback match, as Land Ho! has. No lockstep.
+- Choices made in the multiplayer for the owner to rule on: six players at most; a friend may join a match that is on; a player changes vehicle where they stand, and only when nearly still, so in tag it is no way out of a chase; alone, the five other vehicles stand parked, and Enter changes yours where it once went to a parked one.
 - Vehicles: a quad, a dirt bike, a dune buggy and a desert truck, each good at something: the bike turns, the buggy stays upright, the truck shoves, the quad does a little of all.
 - Tag: the one tagged cannot tag back for a few seconds. The least time as "it" wins.
 - "It" is seen from far off: a beam of light over the vehicle.
@@ -33,5 +33,6 @@ What the owner has said is under "Decided". All else is a suggestion until the o
 ## Built
 
 - Driving, in `src/ride.rs`: springs, sliding, a bike that leans, tipping the nose in the air, and a vehicle on its back put back on its wheels after a second and a half, or sooner when asked. A crash throws no rider yet, and there is no tag.
+- Matches of up to six, in `src/seat.rs`: a rollback match, as Land Ho! has, found through the engine's hub, which a friend may join while it is on. There are six paints. Each player has a vehicle in their own paint, changes it where it stands, and sees the others named with how far off they are. There is no tag in it yet.
 - The basin's first pass, in `src/basin.rs`: walls of rock round it, a hill with the radio tower in the middle and four ways up, and a ring road past the stunt park in the north-west, the canyon under its bridge in the north-east, the town in the south-east, the mine in the south and the wreck in the south-west. No place has one way out. The look of its ground is in `src/basin/shade.rs` and `src/basin/scatter.rs`. Its second pass is to come: cover, so that no open stretch is longer than 60 to 100 meters, plants, small props, and the pumpjacks moving.
 - The models of the world. The quad goes round the loop from 170 units a second and the buggy from 150 to 210. The truck bottoms out in it, and the bike falls, since `src/ride.rs` balances it from the ground and not from the wall it is on. `berm` has not been driven.

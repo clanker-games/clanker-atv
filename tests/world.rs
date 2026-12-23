@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use atv::ride::Kind;
-use atv::{Event, Start, Tuning, World};
+use atv::{Event, SEATS, Start, Tuning, World};
 use engine::assets::check_folder;
 use engine::parts::check_gpu;
 use engine::prelude::*;
@@ -29,7 +29,7 @@ fn the_driven_vehicle_shows_through_a_drive_on_every_part_of_the_course() {
             runner.run_to(frame);
             let world = runner.state();
             let seen = seen(world);
-            let vehicle = seen.tag("vehicle", world.driven).unwrap();
+            let vehicle = seen.tag("vehicle", 0).unwrap();
             let name = kind.vehicle().name;
             assert!(vehicle.seen > 300, "frame {frame}: {} of the {name} show", vehicle.seen);
             assert_eq!(vehicle.off, 0.0, "frame {frame}: the {name} is off the canvas");
@@ -38,18 +38,20 @@ fn the_driven_vehicle_shows_through_a_drive_on_every_part_of_the_course() {
 }
 
 #[test]
-fn start_goes_through_the_vehicles_and_the_others_stand() {
+fn start_changes_the_vehicle_where_it_stands_and_the_others_stand() {
     let script = Script::parse_inline("start wait:9 start wait:9 up:60").unwrap();
     let run = Run::<World>::new(1, Tuning::default(), script);
     let mut runner = run.runner();
     let before = runner.state().clone();
     runner.run_to(run.end());
     let swaps: Vec<Event> = runner.events().iter().map(|event| event.event.clone()).collect();
-    assert_eq!(swaps, [Event::Swapped { vehicle: 1 }, Event::Swapped { vehicle: 2 }]);
+    let swap = |event: &&Event| matches!(event, Event::Swapped { .. });
+    let kinds = [Kind::Bike, Kind::Buggy].map(|kind| Event::Swapped { vehicle: 0, kind });
+    assert_eq!(swaps.iter().filter(swap).cloned().collect::<Vec<_>>(), kinds);
     let world = runner.state();
-    for index in 0..4 {
+    for index in 0..SEATS {
         let went = (world.body_of(index).pos - before.body_of(index).pos).length();
-        assert_eq!(went > 5.0, index == 2, "vehicle {index} went {went}");
+        assert_eq!(went > 5.0, index == 0, "vehicle {index} went {went}");
     }
 }
 

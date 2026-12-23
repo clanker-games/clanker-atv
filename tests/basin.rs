@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use atv::basin::{self, BASIN, FIRST_THING, MIDDLE, THINGS, shape};
 use atv::garage::METER;
 use atv::ride::{Controls, Kind, Ride, wrapped};
-use atv::{Event, Start, Tuning, World};
+use atv::{Event, SEATS, Start, Tuning, World};
 use engine::assets::Assets;
 use engine::prelude::*;
 use physics::prelude::*;
@@ -450,7 +450,7 @@ fn the_quad_and_the_buggy_go_round_the_loop_in_the_park() {
 }
 
 #[test]
-fn every_start_is_on_the_ground_with_room_for_all_four() {
+fn every_start_is_on_the_ground_with_room_for_every_seat() {
     for (start, kind) in Start::BASIN.into_iter().zip(Kind::ALL.into_iter().cycle()) {
         let tuning = Tuning { vehicle: kind, start, ..Tuning::default() };
         let mut world = World::new(1, tuning);
@@ -462,7 +462,7 @@ fn every_start_is_on_the_ground_with_room_for_all_four() {
         }
         let struck = events.iter().any(|event| matches!(event, Event::Struck { .. }));
         assert!(!struck, "{start:?}: {events:?}");
-        for index in 0..4 {
+        for index in 0..SEATS {
             let (was, is) = (before.body_of(index), world.body_of(index));
             let went = was.pos.ground().distance(is.pos.ground());
             assert!(went < 5.0 && is.turn.tilt() < 0.35, "{start:?}: vehicle {index} went {went}");
@@ -477,8 +477,9 @@ fn the_tower_is_seen_from_every_side_of_the_ring_road() {
         let mut world = World::new(1, Tuning::default());
         let heading = (MIDDLE - *at).angle();
         let place = at.at_height(basin::ground(*at) + 8.0);
-        world.physics.place(world.driven, place, Turn3::about_z(heading));
-        (world.view, world.view_z) = (heading, place.z);
+        world.physics.place(0, place, Turn3::about_z(heading));
+        let player = world.seats[0].as_mut().expect("the first seat");
+        (player.view, player.view_z) = (heading, place.z);
         let seen = engine::seen(&world);
         let tower = seen.tag("thing", FIRST_THING + tower).expect("the tower is drawn");
         assert!(tower.seen > 100, "from {at:?} {} of the tower's pixels show", tower.seen);

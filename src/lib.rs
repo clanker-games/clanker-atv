@@ -1,5 +1,5 @@
-//! The game. So far it is the vehicles in the basin, or on a test course: four
-//! of them, one driven and three parked, that can be driven into.
+//! The game. So far it is the vehicles in the basin, or on a test course: one
+//! for each of up to six players, `seat.rs`, who play a rollback match.
 //!
 //! Its tuning is `tuning.toml`, its asset files go in `assets/`, and its tests are
 //! in `tests/`. `cargo sim` runs it headless; `cargo play` opens its window.
@@ -10,13 +10,15 @@ use physics::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use course::COURSE;
-use ride::{Controls, Handling, Kind, Ride};
+use ride::{Handling, Kind, Ride};
+pub use seat::{SEATS, Seat};
 pub use start::{Map, Start};
 
 pub mod basin;
 pub mod course;
 pub mod garage;
 pub mod ride;
+pub mod seat;
 pub mod start;
 
 /// The canvas, in pixels.
@@ -97,7 +99,7 @@ impl Default for Tuning {
     }
 }
 
-/// A fact the game emits during a step. `vehicle` is an index in `World::rides`.
+/// A fact the game emits during a step. `vehicle` is the seat whose it is.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
@@ -107,10 +109,14 @@ pub enum Event {
     Struck { vehicle: u32, other: u32, speed: f32 },
     /// It lay still and is being put back on its wheels.
     Righted { vehicle: u32 },
-    /// It left the course and was put back where it parks.
+    /// It left the land and was put back where it starts.
     Returned { vehicle: u32 },
-    /// The player drives this one now.
-    Swapped { vehicle: u32 },
+    /// Its player changed it for one of this kind.
+    Swapped { vehicle: u32, kind: Kind },
+    /// Its player joined the match, or came back to it.
+    Joined { vehicle: u32 },
+    /// Its player left the match, and it is gone.
+    Left { vehicle: u32 },
 }
 
 /// The whole state of the game.
@@ -121,16 +127,11 @@ pub struct World {
     /// Where it started, which says the land it is on.
     pub start: Start,
     pub physics: Physics3,
-    /// One of each kind, in the order of `Kind::ALL`. A ride's body has its
-    /// index as its id.
-    pub rides: Vec<Ride>,
-    /// The index of the one the player drives.
-    pub driven: u32,
-    /// The way the camera looks, seen from above, which turns after the vehicle.
-    pub view: f32,
-    /// The height the camera follows, which smooths the bumps out.
-    pub view_z: f32,
-    pub prev_input: Input,
+    /// Each seat's player, [`SEATS`] of them, and `None` where no one plays. The
+    /// body of a seat's vehicle has the seat as its id.
+    pub seats: Vec<Option<Seat>>,
+    /// Each seat's input of the last step.
+    pub prev_inputs: Vec<Input>,
 }
 
 /// How high the ground is at a place of a land, and `None` off it.
@@ -143,66 +144,31 @@ fn ground(map: Map, at: Vec2) -> Option<f32> {
 }
 
 impl World {
+    /// The first seat's vehicle. Panics if no one plays it: the rules read
+    /// [`World::seat`], and this is for one who drives alone, a test say.
     pub fn ride(&self) -> &Ride {
-        &self.rides[self.driven as usize]
+        match self.seat(0) {
+            Some(seat) => &seat.ride,
+            None => panic!("no one plays the first seat"),
+        }
     }
 
-    /// The driven vehicle's body.
+    /// The first seat's body.
     pub fn body(&self) -> &Body3 {
-        self.body_of(self.driven as usize)
+        self.body_of(0)
     }
 
-    /// The body of a vehicle by its index.
-    pub fn body_of(&self, index: usize) -> &Body3 {
-        match self.physics.body(self.rides[index].body) {
+    /// The body of a seat's vehicle. Panics if no one plays it.
+    pub fn body_of(&self, seat: usize) -> &Body3 {
+        match self.physics.body(seat as u32) {
             Some(body) => body,
-            None => panic!("vehicle {index} has no body"),
+            None => panic!("seat {seat} has no vehicle"),
         }
     }
 
-    /// The camera: behind the driven vehicle and above it, and nearer where
-    /// something stands between them.
-    pub fn camera(&self) -> Camera3 {
-        let body = self.body();
-        let length = self.ride().vehicle().chassis.x;
-        let at = body.pos.ground().at_height(self.view_z + 6.0);
-        let back = Vec2::from_angle(self.view) * -(self.tuning.camera_back + length);
-        let wanted = back.at_height(self.tuning.camera_up + length * 0.3);
-        let share = match self.physics.ray(at, at + wanted, Some(body.id)) {
-            Some(hit) => (hit.distance / wanted.length() * 0.9).max(0.2),
-            None => 1.0,
-        };
-        let ahead = Vec2::from_angle(self.view) * 20.0;
-        Camera3::look(at + wanted * share, at + ahead.at_height(4.0))
-            .angle(self.tuning.camera_angle)
-    }
-
-    fn controls(input: &Input) -> Controls {
-        let gas = input.up || input.a;
-        Controls {
-            throttle: f32::from(gas) - f32::from(input.down),
-            steer: input.axis_x(),
-            pitch: -input.axis_y(),
-            slide: input.b,
-            right: input.b,
-        }
-    }
-
-    fn follow(&mut self) {
-        let body = self.body();
-        let going = body.vel.ground();
-        let ahead = body.turn.apply(vec3(1.0, 0.0, 0.0)).ground();
-        let (z, share) = (body.pos.z, self.tuning.camera_turn * DT);
-        // Between the way it faces and the way it goes, so a slide shows. One
-        // on its end or going backward leaves the view as it is.
-        if ahead.length() > 0.3 {
-            let mut way = ahead.normalized();
-            if going.dot(way) > 40.0 {
-                way = (way + going.normalized()).normalized();
-            }
-            self.view = ride::wrapped(self.view + ride::wrapped(way.angle() - self.view) * share);
-        }
-        self.view_z += (z - self.view_z) * (8.0 * DT);
+    /// Whether a place is under the land, or off it and falling.
+    fn is_off(&self, at: Vec3) -> bool {
+        at.z < ground(self.start.map(), at.ground()).unwrap_or(0.0) - FALL
     }
 }
 
@@ -215,6 +181,14 @@ impl Game for World {
 
     /// The window draws the scene on the GPU, at its own size (the engine's A192).
     const GPU_SCENE: bool = true;
+
+    /// A seat a player, and the seats no one takes away (the engine's A134).
+    const PLAYERS: u32 = SEATS as u32;
+    /// Each player's own driving answers at once (the engine's A128). The match
+    /// is found in the hub, so the game names no server.
+    const NETCODE: Netcode = Netcode::Rollback;
+    /// A friend may come into a match that is on.
+    const JOIN_RUNNING: Joining = Joining::Friends;
 
     /// Every file in `assets/`, listed beside the vehicles that use them.
     const ASSETS: &'static [AssetFile<'static>] = garage::ASSETS;
@@ -232,86 +206,54 @@ impl Game for World {
         }
         // One step, so the first frame's rays see the course.
         physics.step();
-        let mut driven = 0;
-        let mut rides = Vec::new();
-        for (index, kind) in Kind::ALL.into_iter().enumerate() {
-            let (ground, turn) = if kind == tuning.vehicle {
-                driven = index as u32;
-                tuning.start.place()
-            } else {
-                tuning.start.parked(index)
-            };
-            let handling = tuning.handling(kind);
-            let ride = Ride::new(kind, &mut physics, index as u32, ground, turn, handling);
-            rides.push(ride);
-        }
-        let mut world = World {
+        let seats = seat::all(&mut physics, &tuning);
+        World {
             rng: Rng::new(seed),
             start: tuning.start,
             tuning,
             physics,
-            rides,
-            driven,
-            view: 0.0,
-            view_z: 0.0,
-            prev_input: Input::NONE,
-        };
-        world.view = world.body().turn.heading();
-        world.view_z = world.body().pos.z;
-        world
+            seats,
+            prev_inputs: vec![Input::NONE; SEATS],
+        }
     }
 
+    /// One player alone: the other seats hold nothing, so their vehicles stand
+    /// parked, as the window gives them too.
     fn step(&mut self, input: &Input, events: &mut Vec<Event>) {
-        if input.newly_pressed(&self.prev_input).start {
-            self.driven = (self.driven + 1) % self.rides.len() as u32;
-            self.view = self.body().turn.heading();
-            self.view_z = self.body().pos.z;
-            events.push(Event::Swapped { vehicle: self.driven });
-        }
-        self.prev_input = *input;
+        let mut inputs = [Input::NONE; SEATS];
+        inputs[0] = *input;
+        self.step_players(&inputs, events);
+    }
 
-        for (index, ride) in self.rides.iter_mut().enumerate() {
-            let vehicle = index as u32;
-            let controls = if vehicle == self.driven {
-                World::controls(input)
-            } else {
-                Controls::default()
-            };
-            let was = ride.righting;
-            let handling = self.tuning.handling(ride.kind);
-            if let Some(landing) = ride.step(&mut self.physics, &controls, handling) {
-                let (air, speed) = (landing.air, landing.speed);
-                events.push(Event::Landed { vehicle, air, speed });
-            }
-            if ride.righting > was {
-                events.push(Event::Righted { vehicle });
-            }
+    /// Every seat alike, in seat order at each stage: who comes and goes, every
+    /// player's buttons, every vehicle's driving, the physics, then what it did.
+    fn step_players(&mut self, inputs: &[Input], events: &mut Vec<Event>) {
+        let inputs: [Input; SEATS] =
+            std::array::from_fn(|seat| inputs.get(seat).copied().unwrap_or(Input::AWAY));
+        self.comings_and_goings(&inputs, events);
+        for (seat, input) in inputs.iter().enumerate() {
+            self.press(seat, input, events);
         }
-
+        self.drive(&inputs, events);
         for hit in self.physics.step() {
             if hit.speed >= STRIKE_SPEED {
                 let (vehicle, other, speed) = (hit.a, hit.b, hit.speed);
                 events.push(Event::Struck { vehicle, other, speed });
             }
         }
-
-        for (index, ride) in self.rides.iter_mut().enumerate() {
-            let gone = (self.physics.body(ride.body)).is_none_or(|body| {
-                body.pos.z < ground(self.start.map(), body.pos.ground()).unwrap_or(0.0) - FALL
-            });
-            if gone {
-                let (ground, turn) = self.start.parked(index);
-                ride.place(&mut self.physics, ground, turn);
-                events.push(Event::Returned { vehicle: index as u32 });
-            }
-        }
-        self.follow();
+        self.put_back_and_follow(events);
     }
 
     fn draw(&self, d: &mut DrawList) {
+        self.draw_seat(0, d);
+    }
+
+    /// The land from behind a seat's own vehicle, and its own HUD.
+    fn draw_seat(&self, seat: u32, d: &mut DrawList) {
+        let seat = seat as usize;
         let horizon = self.tuning.bg_color;
         d.clear(horizon);
-        let camera = self.camera();
+        let camera = self.camera_of(seat);
         d.scene(camera)
             .light(LIGHT)
             .soft()
@@ -324,26 +266,23 @@ impl Game for World {
             Map::Course => course::draw(d, camera.from),
             Map::Basin => basin::draw(d, camera.from),
         }
-        for (index, ride) in self.rides.iter().enumerate() {
-            let (body, id) = (self.body_of(index), index as u32);
+        for (other, player, body) in self.riding() {
             let stance = garage::Stance {
                 pos: body.pos,
                 turn: body.turn,
-                wheels: &ride.poses(),
-                lean: ride.lean,
-                // The parked ones stand empty.
-                ridden: id == self.driven,
+                wheels: &player.ride.poses(),
+                lean: player.ride.lean,
+                // One no one has touched stands empty, but never one's own.
+                ridden: player.ridden || other == seat,
             };
-            garage::draw_vehicle(d, ride.vehicle(), index, &stance, id);
+            garage::draw_vehicle(d, player.ride.vehicle(), other, &stance, other as u32);
         }
         d.end_scene();
         d.finish().graded(GRADE);
 
-        let ride = self.ride();
-        let speed = ride::km_per_hour(self.body().vel.length());
-        let said = format!("{}  {speed:.0} km/h", ride.vehicle().name.to_uppercase());
-        d.text(vec2(8.0, 8.0), &said, HUD_INK).tag("hud", 0);
-        BAR.draw(&self.hints(), d);
+        self.draw_others(seat, &camera, d);
+        self.draw_speed(seat, d);
+        BAR.draw(&self.hints(seat), d);
     }
 
     fn set_tuning(&mut self, tuning: Tuning) {
@@ -351,6 +290,7 @@ impl Game for World {
         self.tuning = tuning;
     }
 
+    /// Every seat has a vehicle in the physics when it is played and only then.
     /// Every vehicle is on the land, finite, at a speed a vehicle can have,
     /// with its hubs within their travel.
     fn check_invariants(&self) -> Result<(), String> {
@@ -358,10 +298,19 @@ impl Game for World {
             let name = kind.vehicle().name;
             (self.tuning.handling(kind).check()).map_err(|error| format!("{name}: {error}"))?;
         }
-        for (index, ride) in self.rides.iter().enumerate() {
+        if self.seats.len() != SEATS || self.prev_inputs.len() != SEATS {
+            return Err(format!("{} seats and {} inputs, not {SEATS}", self.seats.len(), self.prev_inputs.len()));
+        }
+        for seat in 0..SEATS {
+            let (played, there) = (self.seat(seat).is_some(), self.physics.body(seat as u32).is_some());
+            if played != there {
+                return Err(format!("seat {seat} is played: {played}, and has a vehicle: {there}"));
+            }
+        }
+        for (_, player, body) in self.riding() {
+            let ride = &player.ride;
             let vehicle = ride.vehicle();
             let name = vehicle.name;
-            let body = self.body_of(index);
             let (pos, vel) = (body.pos, body.vel);
             if !(pos.is_finite() && vel.is_finite() && body.spin.is_finite()) {
                 return Err(format!("the {name} is at {pos:?} going {vel:?}"));
@@ -385,8 +334,11 @@ impl Game for World {
 
     /// Off the ground for a second, on the slope, and in each vehicle.
     fn goals(&self, goals: &mut Goals) {
-        let pos = self.body().pos;
-        goals.reach("long_jump", self.ride().air > 60);
+        let Some((_, player, body)) = self.riding().next() else {
+            return;
+        };
+        let pos = body.pos;
+        goals.reach("long_jump", player.ride.air > 60);
         match self.start.map() {
             Map::Course => {
                 goals.reach("on_the_slope", pos.y > course::SLOPE_Y.0 && pos.z > 40.0);
@@ -396,7 +348,7 @@ impl Game for World {
                 goals.reach("in_the_canyon", pos.z < -50.0);
             }
         }
-        goals.reach("righted", self.rides.iter().any(|ride| ride.righting > 0));
+        goals.reach("righted", self.riding().any(|(_, player, _)| player.ride.righting > 0));
     }
 
     /// A stretch of driving, mostly on the gas, now and then another vehicle.
@@ -415,11 +367,14 @@ impl Game for World {
 }
 
 impl World {
-    fn hints(&self) -> Vec<Hint> {
+    fn hints(&self, seat: usize) -> Vec<Hint> {
         let mut hints = Vec::new();
-        if self.ride().lies > 10 {
+        let Some(player) = self.seat(seat) else {
+            return hints;
+        };
+        if player.ride.lies > 10 {
             hints.push(Hint::key(buttons::B, "get back up"));
-        } else if self.ride().air > 15 {
+        } else if player.ride.air > 15 {
             hints.push(Hint::key("^v", "tip the nose"));
         } else {
             hints.push(Hint::key(buttons::A, "gas"));
@@ -427,7 +382,9 @@ impl World {
             hints.push(Hint::key("<>", "steer"));
             hints.push(Hint::key(buttons::B, "slide"));
         }
-        hints.push(Hint::key(buttons::START, "next vehicle"));
+        if self.next_kind(seat).is_some() {
+            hints.push(Hint::key(buttons::START, "next vehicle"));
+        }
         BAR.fit(hints)
     }
 }

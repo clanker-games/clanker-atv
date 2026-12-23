@@ -36,8 +36,9 @@ fn main() {
         // Along the road one time, across the whole basin the next.
         for heading in [(MIDDLE - *at).angle(), (MIDDLE - *at).angle() + 1.6] {
             let place = at.at_height(basin::ground(*at) + 8.0);
-            world.physics.place(world.driven, place, Turn3::about_z(heading));
-            (world.view, world.view_z) = (heading, place.z);
+            world.physics.place(0, place, Turn3::about_z(heading));
+            let player = world.seats[0].as_mut().expect("the first seat");
+            (player.view, player.view_z) = (heading, place.z);
             let mut least = f64::INFINITY;
             for _ in 0..12 {
                 let start = Instant::now();
