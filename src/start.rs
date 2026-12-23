@@ -31,13 +31,17 @@ pub enum Start {
     Town,
     Wreck,
     Mine,
+    Track,
+    Dunes,
+    Climb,
+    Camel,
 }
 
 impl Start {
     /// The starts on the test course.
     pub const COURSE: [Start; 4] = [Start::Flat, Start::Bumps, Start::Jump, Start::Slope];
     /// The starts in the basin.
-    pub const BASIN: [Start; 7] = [
+    pub const BASIN: [Start; 11] = [
         Start::Middle,
         Start::Stunts,
         Start::Loop,
@@ -45,6 +49,10 @@ impl Start {
         Start::Town,
         Start::Wreck,
         Start::Mine,
+        Start::Track,
+        Start::Dunes,
+        Start::Climb,
+        Start::Camel,
     ];
 
     pub fn map(self) -> Map {
@@ -71,6 +79,12 @@ impl Start {
             Start::Town => (3600.0, 3130.0, 1.77),
             Start::Wreck => (1150.0, 3400.0, -2.2),
             Start::Mine => (2400.0, 3500.0, FRAC_PI_2),
+            // Beside the dirt track, and before the gates of three runs: the dunes, the
+            // great hill and the camel's back.
+            Start::Track => (3905.0, 2700.0, -FRAC_PI_2),
+            Start::Dunes => (610.0, 3030.0, FRAC_PI_2),
+            Start::Climb => (2690.0, 4070.0, 0.0),
+            Start::Camel => (640.0, 1175.0, FRAC_PI_2),
         };
         let at = vec2(x, y);
         (at.at_height(basin::ground(at)), Turn3::about_z(heading))

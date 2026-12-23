@@ -293,6 +293,10 @@ fn sand_against_a_cliff_is_no_lighter_than_the_sand_before_it() {
                 .filter(|&(.., area)| area > 12.0);
             for (at, up, _) in sand {
                 let at = piece.at + at;
+                // The side of a bank far from any cliff has what light it faces.
+                if shape::Ground::get().cliff(at.ground()) > 2.0 {
+                    continue;
+                }
                 let Some((steep, _)) = sand_seen_at(index, at, at + up * 12.0) else { continue };
                 // The first level sand out from it, on the same piece.
                 let out = shape::Ground::get().out(at.ground()).ground();

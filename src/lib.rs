@@ -9,6 +9,7 @@ use engine::prelude::*;
 use physics::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use challenges::Challenges;
 use course::COURSE;
 use crash::Rider;
 use ride::{Handling, Kind, Ride};
@@ -16,6 +17,7 @@ pub use seat::{SEATS, Seat};
 pub use start::{Map, Start};
 
 pub mod basin;
+pub mod challenges;
 pub mod course;
 pub mod crash;
 pub mod garage;
@@ -135,6 +137,14 @@ pub enum Event {
     Joined { vehicle: u32 },
     /// Its player left the match, and it is gone.
     Left { vehicle: u32 },
+    /// Its player found one of `challenges::CANS`.
+    Found { vehicle: u32, can: u32 },
+    /// It cleared one of `challenges::LEAPS`, and rode on.
+    Leapt { vehicle: u32, leap: u32, meters: f32 },
+    /// It went through the gate of one of `challenges::RUNS`.
+    Started { vehicle: u32, run: u32 },
+    /// It came to the run's end after `steps`, the player's `best` or not.
+    Finished { vehicle: u32, run: u32, steps: u32, best: bool },
 }
 
 /// The whole state of the game.
@@ -150,6 +160,8 @@ pub struct World {
     pub seats: Vec<Option<Seat>>,
     /// Each seat's input of the last step.
     pub prev_inputs: Vec<Input>,
+    /// What each seat has found and done in the basin.
+    pub challenges: Challenges,
 }
 
 /// How high the ground is at a place of a land, and `None` off it.
@@ -239,6 +251,7 @@ impl Game for World {
             physics,
             seats,
             prev_inputs: vec![Input::NONE; SEATS],
+            challenges: Challenges::new(),
         }
     }
 
@@ -273,6 +286,7 @@ impl Game for World {
             }
         }
         self.put_back_and_follow(events);
+        self.follow_challenges(events);
     }
 
     fn draw(&self, d: &mut DrawList) {
@@ -295,7 +309,7 @@ impl Game for World {
             .shadows(SHADOW_REACH);
         match self.start.map() {
             Map::Course => course::draw(d, camera.from),
-            Map::Basin => basin::draw(d, camera.from),
+            Map::Basin => basin::draw(d, camera.from, self.challenges.clock),
         }
         for (other, player, body) in self.riding() {
             let stance = garage::Stance {
@@ -311,11 +325,13 @@ impl Game for World {
                 garage::draw_rider(d, other, &limbs, "rider", other as u32);
             }
         }
+        self.draw_challenges(seat, camera.from, d);
         d.end_scene();
         d.finish().graded(GRADE);
 
         self.draw_others(seat, &camera, d);
         self.draw_speed(seat, d);
+        self.draw_challenges_hud(seat, &camera, d);
         BAR.draw(&self.hints(seat), d);
     }
 
@@ -335,6 +351,7 @@ impl Game for World {
         if self.seats.len() != SEATS || self.prev_inputs.len() != SEATS {
             return Err(format!("{} seats and {} inputs, not {SEATS}", self.seats.len(), self.prev_inputs.len()));
         }
+        self.challenges.check()?;
         for seat in 0..SEATS {
             let (played, there) = (self.seat(seat).is_some(), self.physics.body(seat as u32).is_some());
             if played != there {
@@ -393,6 +410,8 @@ impl Game for World {
             Map::Basin => {
                 goals.reach("off_the_hill", pos.ground().distance(basin::MIDDLE) > 700.0);
                 goals.reach("in_the_canyon", pos.z < -50.0);
+                goals.reach("a_can", self.challenges.seats.iter().any(|seat| seat.cans != 0));
+                goals.reach("on_a_run", self.challenges.seats.iter().any(|seat| seat.under.is_some()));
             }
         }
         goals.reach("thrown", self.riding().any(|(_, player, _)| player.rider != Rider::On));

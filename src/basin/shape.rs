@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 use engine::prelude::*;
 
-use super::{BASIN, MIDDLE, THINGS};
+use super::{BASIN, MIDDLE, THINGS, hills};
 
 /// The land's cells: how wide one is, and how many a side.
 pub const CELL: i32 = 20;
@@ -25,7 +25,7 @@ const WALL_SECOND: f32 = 130.0;
 pub const HILL_TOP: f32 = 220.0;
 pub const HILL_HEIGHT: f32 = 70.0;
 pub const HILL_FOOT: f32 = 640.0;
-const HILL_WAY: f32 = 70.0;
+pub const HILL_WAY: f32 = 70.0;
 
 /// The canyon: how deep, half its floor, and how far its sides take to rise.
 pub const CANYON_DEEP: f32 = 90.0;
@@ -81,20 +81,20 @@ const RING: [Vec2; 22] = [
 pub const ROAD: f32 = 42.0;
 
 /// Rocks with sheer sides that break up the open ground: a place, a reach and
-/// a height.
+/// a height. Three have a way over them, a jump of `hills`.
 pub const BUTTES: [(Vec2, f32, f32); 12] = [
-    (vec2(1480.0, 1760.0), 110.0, 70.0),
+    (vec2(1490.0, 1760.0), 110.0, 70.0),
     (vec2(1990.0, 1560.0), 80.0, 50.0),
     (vec2(1330.0, 2170.0), 70.0, 45.0),
-    (vec2(2760.0, 1500.0), 90.0, 60.0),
-    (vec2(3380.0, 2030.0), 100.0, 65.0),
-    (vec2(3300.0, 2640.0), 120.0, 75.0),
-    (vec2(2860.0, 3010.0), 80.0, 50.0),
+    (vec2(2640.0, 1290.0), 90.0, 60.0),
+    (vec2(3480.0, 2190.0), 100.0, 65.0),
+    (vec2(3380.0, 2640.0), 120.0, 56.0),
+    (vec2(3010.0, 3080.0), 80.0, 50.0),
     (vec2(2980.0, 3480.0), 100.0, 60.0),
     (vec2(2030.0, 3080.0), 90.0, 55.0),
     (vec2(1430.0, 2680.0), 80.0, 50.0),
-    (vec2(4150.0, 2450.0), 90.0, 70.0),
-    (vec2(640.0, 1850.0), 90.0, 60.0),
+    (vec2(4158.0, 2450.0), 80.0, 70.0),
+    (vec2(640.0, 1860.0), 90.0, 60.0),
 ];
 
 /// Heaps of what the mine dug out, to drive over: a place, a reach, a height.
@@ -102,7 +102,7 @@ pub const HEAPS: [(Vec2, f32, f32); 7] = [
     (vec2(2090.0, 4200.0), 110.0, 34.0),
     (vec2(2400.0, 4010.0), 90.0, 26.0),
     (vec2(2660.0, 4240.0), 110.0, 34.0),
-    (vec2(2860.0, 4070.0), 100.0, 30.0),
+    (vec2(2500.0, 4290.0), 100.0, 30.0),
     (vec2(1830.0, 4040.0), 110.0, 32.0),
     (vec2(2130.0, 3500.0), 120.0, 36.0),
     (vec2(2660.0, 3520.0), 120.0, 36.0),
@@ -166,27 +166,39 @@ pub fn off_line(at: Vec2, from: Vec2, to: Vec2) -> (f32, f32) {
     (at.distance(from + line * share), share)
 }
 
+/// A way bent smooth through places, as short straight pieces. One that is closed ends
+/// where it begins.
+pub fn bent(places: &[Vec2], closed: bool) -> Vec<Vec2> {
+    const PARTS: usize = 8;
+    let count = places.len();
+    // The place `step` before or after the one before `index`.
+    let place = |index: usize, step: usize| {
+        if closed {
+            places[(index + count - 1 + step) % count]
+        } else {
+            places[(index + step).saturating_sub(1).min(count - 1)]
+        }
+    };
+    let mut way = Vec::new();
+    for index in 0..if closed { count } else { count - 1 } {
+        let [a, b, c, d] = [0, 1, 2, 3].map(|step| place(index, step));
+        for part in 0..PARTS {
+            let t = part as f32 / PARTS as f32;
+            let bend = (b * 2.0)
+                + (c - a) * t
+                + (a * 2.0 - b * 5.0 + c * 4.0 - d) * (t * t)
+                + (b * 3.0 - a - c * 3.0 + d) * (t * t * t);
+            way.push(bend * 0.5);
+        }
+    }
+    way.push(places[if closed { 0 } else { count - 1 }]);
+    way
+}
+
 /// The ring road as short straight pieces, its first place again at the end.
 pub fn ring() -> &'static [Vec2] {
     static ROAD: OnceLock<Vec<Vec2>> = OnceLock::new();
-    ROAD.get_or_init(|| {
-        const PARTS: usize = 8;
-        let count = RING.len();
-        let mut road = Vec::new();
-        for index in 0..count {
-            let [a, b, c, d] = [count - 1, 0, 1, 2].map(|step| RING[(index + step) % count]);
-            for part in 0..PARTS {
-                let t = part as f32 / PARTS as f32;
-                let bend = (b * 2.0)
-                    + (c - a) * t
-                    + (a * 2.0 - b * 5.0 + c * 4.0 - d) * (t * t)
-                    + (b * 3.0 - a - c * 3.0 + d) * (t * t * t);
-                road.push(bend * 0.5);
-            }
-        }
-        road.push(RING[0]);
-        road
-    })
+    ROAD.get_or_init(|| bent(&RING, true))
 }
 
 /// The four roads from the hill's top to the ring: north, east, south, west.
@@ -211,12 +223,30 @@ pub fn beside(at: Vec2, way: &[Vec2]) -> f32 {
     best
 }
 
-/// How far `at` is from the middle of the nearest road.
-pub fn off_road(at: Vec2) -> f32 {
-    let ring = ring().windows(2).map(|pair| (pair[0], pair[1]));
-    ring.chain(spokes())
-        .map(|(from, to)| off_line(at, from, to).0)
+/// How far `at` is from a way of straight pieces.
+pub fn off_way(at: Vec2, way: &[Vec2]) -> f32 {
+    (way.windows(2))
+        .map(|pair| off_line(at, pair[0], pair[1]).0)
         .fold(f32::INFINITY, f32::min)
+}
+
+/// How far `at` is from the middle of the nearest road. The dirt track is one too, and as
+/// it is less wide, its middle is as much further off.
+pub fn off_road(at: Vec2) -> f32 {
+    let track = off_way(at, hills::track()) + (ROAD - hills::TRACK_HALF);
+    off_way(at, ring()).min(off_spokes(at)).min(track)
+}
+
+/// How far `at` is from the middle of the nearest of the hill's four roads.
+pub fn off_spokes(at: Vec2) -> f32 {
+    (spokes().iter())
+        .map(|&(from, to)| off_line(at, from, to).0)
+        .fold(f32::INFINITY, f32::min)
+}
+
+/// 0 on a road and by it, and 1 from `over` units beyond its side.
+pub fn beyond_road(at: Vec2, over: f32) -> f32 {
+    ease(ROAD + 8.0, ROAD + 8.0 + over, off_road(at))
 }
 
 /// How far a place is inside the walls' foot, less than 0 on them.
@@ -320,25 +350,30 @@ fn ragged(at: Vec2, reach: f32) -> f32 {
     reach * (0.8 + 0.4 * rolling(at, 70.0, 3))
 }
 
-/// How high the ground is at a place, before it is made whole.
-fn height(at: Vec2) -> f32 {
+/// How high the ground is at a place, before it is made whole, `ridden` of it by `hills`.
+fn height(at: Vec2, ridden: f32) -> f32 {
     // The long swells the roads go over fade slowly: a crest much shorter than
     // this throws a vehicle at speed off the road.
     let swells = wild(at, 400.0);
-    let rough = wild(at, 120.0) * ease(ROAD, ROAD + 90.0, off_road(at));
+    let rough = wild(at, 120.0) * ease(ROAD, ROAD + 130.0, off_road(at)) * (1.0 - hills::runs(at));
     // Dunes in the south-west, and little rises elsewhere.
     let dunes = ease(2300.0, 1500.0, at.x).min(ease(2500.0, 2900.0, at.y));
     let mut high = swells * rolling(at, 520.0, 1) * 30.0;
-    high += rough * rolling(at, 170.0, 2) * (7.0 + 34.0 * dunes);
+    high += rough * rolling(at, 170.0, 2) * (12.0 + 29.0 * dunes);
     for (middle, reach, tall) in HEAPS {
         high += tall * (1.0 - ease(0.0, reach, at.distance(middle)));
     }
+    let mut butte = 0.0;
     for (middle, reach, tall) in BUTTES {
         if at.distance(middle) < ragged(at, reach) {
-            high += tall + 8.0 * rolling(at, 60.0, 4);
+            butte = tall + 8.0 * rolling(at, 60.0, 4);
         }
     }
-    high + hill(at) + walls(at) - canyon(at)
+    // None of it hangs into the canyon.
+    let cut = canyon(at);
+    let ridden = ridden * (1.0 - ease(15.0, 50.0, cut));
+    // A jump may go up one side of a butte and over it, or lie against the hill.
+    high + ridden.max(butte).max(hill(at)) + walls(at) - cut
 }
 
 /// What a cell of the ground is.
@@ -444,8 +479,9 @@ impl Ground {
 
     fn new() -> Ground {
         let place = |i: usize, j: usize| vec2(i as f32, j as f32) * CELL as f32;
+        let ridden = hills::heights();
         let fine: Vec<f32> = (0..SIDE * SIDE)
-            .map(|at| height(place(at % SIDE, at / SIDE)))
+            .map(|at| height(place(at % SIDE, at / SIDE), ridden[at]))
             .collect();
         let whole: Vec<i32> = fine.iter().map(|high| high.round() as i32).collect();
         let cells = CELLS as usize;

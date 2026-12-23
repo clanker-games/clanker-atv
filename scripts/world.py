@@ -212,6 +212,46 @@ def gate():
     return s
 
 
+def start_gate():
+    s = Solid("start_gate", "The gate at the start of a run, 12 meters wide, with a checkered board and two flags 15 meters up, to be seen from far off.")
+    for side in (-1, 1):
+        y = side * 62
+        s.box((-5, y - 5, -3), (5, y + 5, 4), CONCRETE)
+        s.tube((0, y, 0), (0, y, 150), 1.5, STEEL, 5, 0.8)
+        # Pointed flags, blown toward -x.
+        for z, key in ((150, ORANGE), (112, YELLOW)):
+            s.prism([(0, y - 0.4, z), (0, y - 0.4, z - 26), (-44, y - 0.4, z - 17)], (0, 0.8, 0), key)
+    s.box((-2, -61, 56), (2, 61, 72), "2")
+    for face in (-1, 1):
+        for i in range(10):
+            y0, z0 = -60 + i * 12, 56.5 + (i % 2) * 7.5
+            a, b = sorted((face * 2.0, face * 2.4))
+            s.box((a, y0, z0), (b, y0 + 12, z0 + 7.5), CREAM)
+    return s
+
+
+def checkpoint():
+    s = Solid("checkpoint", "What marks the next place of a run: two posts with a board of arrows over the way, 12 meters wide, toward +x. It is drawn alone, and nothing hits it.")
+    for side in (-1, 1):
+        s.tube((0, side * 60, -30), (0, side * 60, 74), 1.8, ORANGE, 5)
+        s.prism([(-1, side * 60 - 8, 40), (-1, side * 60 + 8, 40), (-1, side * 60 + 8, 74), (-1, side * 60 - 8, 74)], (2, 0, 0), YELLOW)
+    s.box((-1, -52, 76), (1, 52, 80), ORANGE)
+    s.tube((0, -60, 78), (0, 60, 78), 1.4, YELLOW, 5)
+    return s
+
+
+def fuel_can():
+    s = Solid("fuel_can", "A can of fuel to find, 1.4 meters high, its middle at the origin. It floats and turns, and nothing hits it.")
+    s.box((-5, -2.4, -7), (5, 2.4, 5), YELLOW, 0.94)
+    for face in (-1, 1):
+        s.prism([(-3.4, face * 2.4, -5), (3.4, face * 2.4, -5), (3.4, face * 2.3, 2.6), (-3.4, face * 2.3, 2.6)], (0, face * 0.5, 0), ORANGE)
+    s.tube((3.2, 0, 4.6), (5.4, 0, 8.4), 1.0, DARK, 6)
+    s.tube((-3.6, 0, 4.6), (-3.2, 0, 7.4), 0.6, DARK, 4)
+    s.tube((-3.4, 0, 7.4), (1.4, 0, 7.4), 0.6, DARK, 4)
+    s.tube((1.4, 0, 7.4), (1.8, 0, 4.6), 0.6, DARK, 4)
+    return s
+
+
 def barrier():
     s = Solid("barrier", "A concrete barrier 4 meters long, along x.")
     outline = [(-3.6, -1), (3.6, -1), (3.4, 1.5), (1.4, 4), (0.9, 9.5), (-0.9, 9.5), (-1.4, 4), (-3.4, 1.5)]
@@ -658,7 +698,7 @@ def tumbleweed():
 
 def main():
     write("stunts.mesh", "What stunts are done on", [
-        big_ramp(), landing(), tabletop(), roller(), berm(), quarter_pipe(), loop(), hoop(), culvert(), container(), gate(), barrier(),
+        big_ramp(), landing(), tabletop(), roller(), berm(), quarter_pipe(), loop(), hoop(), culvert(), container(), gate(), start_gate(), checkpoint(), fuel_can(), barrier(),
     ], "world.py")
     write("places.mesh", "Landmarks, places and plants", [
         rock_arch(), hoodoo(), ribs(), skull(), dinosaur(), radio_tower(),

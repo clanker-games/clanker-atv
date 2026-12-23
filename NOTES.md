@@ -15,8 +15,17 @@ v0.3, dated today, and commits nothing. -->
 - Lean forward with E and back with Q, or with the right stick, or RB and LB, of a gamepad. In the air the nose turns for as long as the rider leans and stays where they let go: match the slope to land clean, or go all the way round.
 - Up and down pressed in the air lean too. Up held since the ground is still the gas.
 - On the ground a lean moves the rider's weight, which lifts or dips the nose off a crest.
+- The desert is no longer flat between the roads: jumps with slopes to land on, long humps, a bowl, a winding ridge, a sea of dunes, hills, and one great hill in the south-east with three drops down its back.
+- Ride over the top of three buttes, leap off the tower's hill, or jump the canyon.
+- A dirt track in the east, with banked turns, tables, a double and whoops.
+- Six timed runs, each from a gate with tall flags: the dirt track, the canyon, the dunes, the big climb, the camel's back and the ring road. Beat the time for gold, your own best, or a friend's.
+- Eight big jumps with names to clear, and your longest jump is kept while you play.
+- 28 fuel cans to find, in and on and under things. Each player finds their own.
+- Cacti, trees and boulders to steer round, and the oil pumps move.
 
 ## Interface
+
+- On a run the clock and the next checkpoint show, and an arrow points the way when it is behind you.
 
 ## Fixes
 

@@ -2,8 +2,8 @@ bg_color = "#e8d8bc"    # the horizon, which far things fade into
 
 vehicle = "quad"        # quad, bike, buggy or truck: the one driven at the start
 start = "middle"        # where it starts, in the basin: middle, stunts, loop, canyon,
-                        # town, wreck or mine; on the test course: flat, bumps,
-                        # jump or slope
+                        # town, wreck, mine, track, dunes, climb or camel; on the
+                        # test course: flat, bumps, jump or slope
 
 gravity = 98.1          # units a second squared; ten units are a meter
 

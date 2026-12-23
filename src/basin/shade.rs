@@ -14,6 +14,7 @@ use engine::assets::{AssetFile, Assets, Land};
 use engine::bake::{Bake, BakedPiece, SunBake, bake, bake_sun};
 use engine::prelude::*;
 
+use super::hills;
 use super::shape::{self, CELL, Ground, Kind};
 use crate::{LIGHT, World};
 
@@ -182,6 +183,13 @@ pub fn worn(at: Vec2) -> f32 {
     for (from, to, wide, steps) in WORN {
         let off = shape::off_line(at, from, to).0 / (wide * ragged);
         most = most.max(steps * shape::ease(1.35, 0.7, off));
+    }
+    // The ways in to the jumps and down from them.
+    for jump in &hills::JUMPS {
+        let from = jump.lip - jump.way * (jump.up + 70.0);
+        let to = jump.lip + jump.way * (jump.gap + jump.down);
+        let off = shape::off_line(at, from, to).0 / (jump.half * 0.62 * ragged);
+        most = most.max(0.6 * shape::ease(1.35, 0.7, off));
     }
     for (middle, reach, _) in shape::HEAPS {
         most = most.max(0.45 * shape::ease(1.0, 0.45, at.distance(middle) / (reach * ragged)));
@@ -1060,6 +1068,7 @@ pub fn files() -> Result<Look, String> {
                 let from = tri.at.distance(super::MIDDLE);
                 if edge > 14.0 {
                     wheels(shape::ring(), 71, 2.1, 26.0, Kind::Road, wants);
+                    wheels(hills::track(), 171, 2.1, 20.0, Kind::Road, wants);
                     for (index, (from_at, to)) in (0..).zip(shape::spokes()) {
                         if from > 110.0 {
                             wheels(&[from_at, to], 81 + index * 5, 2.1, 26.0, Kind::Road, wants);

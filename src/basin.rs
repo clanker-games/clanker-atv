@@ -14,6 +14,8 @@ use physics::prelude::*;
 
 use crate::World;
 
+pub mod cover;
+pub mod hills;
 pub mod scatter;
 pub mod shade;
 pub mod shape;
@@ -76,7 +78,7 @@ pub const THINGS: &[Thing] = &[
     hull("hoodoo", 3700.0, 1350.0, 2.0, 50.0),
     hull("hoodoo", 3040.0, 1420.0, 4.0, 50.0),
     // The town, in the south-east, its street from north to south.
-    hull("billboard", 3960.0, 2800.0, -FRAC_PI_2, 90.0),
+    hull("billboard", 3870.0, 3010.0, -FRAC_PI_2, 90.0),
     exact("shack", 3420.0, 3150.0, 0.0, 70.0),
     hull("diner", 3440.0, 3330.0, 0.0, 110.0),
     exact("gas_canopy", 3690.0, 3300.0, FRAC_PI_2, 80.0),
@@ -98,7 +100,14 @@ pub const THINGS: &[Thing] = &[
     hull("mine_cart", 2330.0, 4130.0, 0.5, 15.0),
     hull("silo", 2520.0, 4130.0, 0.0, 50.0),
     hull("pumpjack", 1980.0, 3930.0, 0.3, 60.0),
-    hull("pumpjack", 2700.0, 3990.0, 2.6, 60.0),
+    hull("pumpjack", 2700.0, 3950.0, 2.9, 60.0),
+    // The gates of the runs, `challenges::RUNS`, in their order.
+    exact("start_gate", 4000.0, 2862.0, -FRAC_PI_2, 35.0),
+    exact("start_gate", 2790.0, 2020.0, -0.847, 35.0),
+    exact("start_gate", 610.0, 3130.0, FRAC_PI_2, 35.0),
+    exact("start_gate", 2800.0, 4070.0, 0.0, 35.0),
+    exact("start_gate", 640.0, 1240.0, FRAC_PI_2, 35.0),
+    exact("start_gate", 2056.2, 3754.4, -3.07, 35.0),
 ];
 
 fn assets() -> &'static Assets {
@@ -148,6 +157,7 @@ pub fn build(physics: &mut Physics3) {
         let turn = Turn3::about_z(thing.turn);
         physics.add(id, NewBody3::fixed(shape, thing.pos()).turn(turn));
     }
+    cover::build(physics);
 }
 
 /// The solids of each piece's trim, by the piece's number: on the land drawn whole, and
@@ -174,12 +184,28 @@ fn trim() -> &'static [[Vec<&'static str>; 3]] {
     })
 }
 
-/// Draws it as seen from `eye`.
-pub fn draw(d: &mut DrawList, eye: Vec3) {
-    land().draw_far(d, Vec3::ZERO, eye, REACHES);
+/// How far a pumpjack's beam rocks, in radians, and how many steps it takes there and back.
+const ROCKS: f32 = 0.32;
+const ROCKING: u32 = 270;
+
+/// Draws it as seen from `eye`, `clock` steps after the start.
+pub fn draw(d: &mut DrawList, eye: Vec3, clock: u32) {
+    draw_within(d, eye, clock, REACHES);
+    scatter::draw(d, eye);
+    cover::draw(d, eye, cover::REACH);
+}
+
+/// Draws all of it whole, but for what is too small to see from far over it: a map.
+pub fn draw_whole(d: &mut DrawList) {
+    draw_within(d, MIDDLE.at_height(0.0), 0, [BASIN; 3]);
+    cover::draw(d, MIDDLE.at_height(0.0), BASIN);
+}
+
+fn draw_within(d: &mut DrawList, eye: Vec3, clock: u32, reaches: [f32; 3]) {
+    land().draw_far(d, Vec3::ZERO, eye, reaches);
     // Each piece's trim is the one of the mesh the land drew it with, by the same distance.
     let mut drawn = vec![false; trim().len()];
-    for (level, reach) in REACHES.into_iter().enumerate() {
+    for (level, reach) in reaches.into_iter().enumerate() {
         for piece in land().pieces_near(eye.x, eye.y, reach) {
             if std::mem::replace(&mut drawn[piece.index as usize], true) {
                 continue;
@@ -189,12 +215,15 @@ pub fn draw(d: &mut DrawList, eye: Vec3) {
             }
         }
     }
-    scatter::draw(d, eye);
     for (id, thing) in (FIRST_THING..).zip(THINGS) {
         d.solid(thing.name, thing.pos()).turn(thing.turn).tag("thing", id);
         if thing.name == "pumpjack" {
             let beam = thing.pos() + vec3(0.0, 0.0, 70.0);
-            d.solid("pumpjack_beam", beam).turn(thing.turn).tag("thing", id);
+            // Each in a time of its own.
+            let share = ((clock + id * 97) % ROCKING) as f32 / ROCKING as f32;
+            let rocks = trig::sin(share * std::f32::consts::TAU) * ROCKS;
+            let turn = Turn3::about_z(thing.turn) * Turn3::about(vec3(0.0, 1.0, 0.0), rocks);
+            d.solid("pumpjack_beam", beam).orient(turn).tag("thing", id);
         }
     }
 }
