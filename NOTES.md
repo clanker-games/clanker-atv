@@ -17,7 +17,7 @@ v0.3, dated today, and commits nothing. -->
 - On the ground a lean moves the rider's weight, which lifts or dips the nose off a crest.
 - The desert is no longer flat between the roads: jumps with slopes to land on, long humps, a bowl, a winding ridge, a sea of dunes, hills, and one great hill in the south-east with three drops down its back.
 - Ride over the top of three buttes, leap off the tower's hill, or jump the canyon.
-- A dirt track in the east, with banked turns, tables, a double and whoops.
+- A dirt track in the east, with banked turns, tables and whoops.
 - Six timed runs, each from a gate with tall flags: the dirt track, the canyon, the dunes, the big climb, the camel's back and the ring road. Beat the time for gold, your own best, or a friend's.
 - Eight big jumps with names to clear, and your longest jump is kept while you play.
 - 28 fuel cans to find, in and on and under things. Each player finds their own.
