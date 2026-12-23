@@ -359,10 +359,11 @@ impl Outing {
         }
         // A bounce as it lands is part of the landing, and a long one the next jump.
         flight.rides += 1;
-        let next = (air >= LONG_AIR).then(|| Flight::from(flight.again, air));
-        if flight.rides < RIDES_ON && next.is_none() {
+        if flight.rides < RIDES_ON && air < LONG_AIR {
             return;
         }
+        // It may be up again by now, and that jump began where it left the ground.
+        let next = (air > 0).then(|| Flight::from(flight.again, air));
         let (from, down) = (flight.from.ground(), down.ground());
         self.flight = next;
         let meters = from.distance(down) / METER;

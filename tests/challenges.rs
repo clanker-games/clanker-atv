@@ -158,12 +158,25 @@ fn run_up(leap: &Leap) -> f32 {
 }
 
 #[test]
-fn every_named_jump_is_cleared_by_the_quad() {
-    let missed: Vec<String> = each(LEAPS.len(), |index| {
-        let leap = &LEAPS[index];
-        let (events, world) = leapt(Kind::Quad, leap, run_up(leap));
-        let done = events.iter().any(|event| matches!(event, Event::Leapt { leap, .. } if *leap as usize == index));
-        (!done).then(|| format!("{}: ends at {:?}, {:?}", leap.name, world.body().pos, events))
+fn every_named_jump_is_cleared_and_landed_by_the_quad_and_the_bike() {
+    const KINDS: [Kind; 2] = [Kind::Quad, Kind::Bike];
+    // From a little further back and less far, which changes how it bounces on the way.
+    const BACKS: [f32; 4] = [0.0, 15.0, 30.0, 50.0];
+    let missed: Vec<String> = each(LEAPS.len() * KINDS.len() * BACKS.len(), |index| {
+        let leap = &LEAPS[index % LEAPS.len()];
+        let index = index / LEAPS.len();
+        let (kind, less) = (KINDS[index % KINDS.len()], BACKS[index / KINDS.len()]);
+        let (events, world) = leapt(kind, leap, run_up(leap) - less);
+        let is_it = |event: &Event| {
+            matches!(event, Event::Leapt { leap: one, .. } if LEAPS[*one as usize].name == leap.name)
+        };
+        let clear = events.iter().any(is_it);
+        // What comes after it is counted is not the jump: flat out, the camel's back throws one.
+        let mut before = events.iter().take_while(|event| !is_it(event));
+        let thrown = before.any(|event| matches!(event, Event::Thrown { .. }));
+        (!clear || thrown).then(|| {
+            format!("{} by the {kind:?} from {less} less: ends at {:?}, {events:?}", leap.name, world.body().pos)
+        })
     })
     .into_iter()
     .flatten()
