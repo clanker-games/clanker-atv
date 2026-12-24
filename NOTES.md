@@ -11,6 +11,14 @@ v0.3, dated today, and commits nothing. -->
 
 ## Gameplay
 
+## Interface
+
+## Fixes
+
+# v0.3 · 2026-12-24
+
+## Gameplay
+
 - A second map, the BMX track: a small fenced lap with a start hill, doubles, tables, a triple, rollers, whoops and banked turns, and a clock on every lap.
 - Pick the map while you play: M, or Pick a map in the menu. In a match everyone goes together once more than half the riders want to.
 - Tricks: in the air on the quad or the bike, F, or X on a gamepad, is a trick, and C, or Y, a big one. Each is another with left or right, up or down: eight in all, from a no hander to a handstand. Hold the button to stay out in it, and be back on the seat before you land.
@@ -23,8 +31,6 @@ v0.3, dated today, and commits nothing. -->
 
 - The view swings a little to the side while your rider is in a trick.
 - Your combo shows as it grows, with your best one and the best of the others.
-
-## Fixes
 
 # v0.2 · 2026-12-24
 
