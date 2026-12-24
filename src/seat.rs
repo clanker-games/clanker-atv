@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::crash::{self, Rider};
 use crate::ride::{self, Controls, Kind, Ride};
+use crate::tricks::{BIG_TRICK, TRICK, Tricks};
 use crate::{CANVAS_SIZE, Event, HUD_INK, LEAN_BACK, LEAN_FORWARD, Tuning, World, garage};
 
 /// The most players of a match: a paint each, `garage::PAINTS`.
@@ -24,6 +25,9 @@ const TAKEN: f32 = 35.0;
 const CHANGE_SPEED: f32 = 30.0;
 /// How far above the ground the new one is put, which falls onto its springs.
 const CHANGE_DROP: f32 = 1.0;
+
+/// How quickly the camera swings to a side for a trick and back, a second.
+const SWINGS: f32 = 3.5;
 
 /// Up to this many steps after its wheels left the ground, the gas or the brake
 /// pressed is still that, and not a lean: a hop over a bump is no jump.
@@ -53,11 +57,17 @@ pub struct Seat {
     /// Whether the gas and the brake have been held since the wheels were on the
     /// ground. One pressed in the air is the rider's lean.
     pub held: (bool, bool),
+    /// The same for the slide, which pressed in the air asks for a spin.
+    pub held_slide: bool,
+    /// What they do in the air, and the combo it makes.
+    pub tricks: Tricks,
     /// How hard the chassis was stopped in the last step as it came down, in
     /// units a second: 0 but for a crash.
     pub jolt: f32,
     /// The way their camera looks, seen from above, which turns after the vehicle.
     pub view: f32,
+    /// How far round to a side it is, to show a trick.
+    pub swing: f32,
     /// The height their camera follows, which smooths the bumps out.
     pub view_z: f32,
 }
@@ -71,15 +81,20 @@ impl Seat {
             ridden: false,
             rider: Rider::On,
             held: (false, false),
+            held_slide: false,
+            tricks: Tricks::default(),
             jolt: 0.0,
             view: turn.heading(),
+            swing: 0.0,
             view_z: ground.z + kind.vehicle().stands(),
         }
     }
 
     /// Turns the camera after the vehicle, for one step. It looks the same way
     /// while its rider is off, `at` the place it follows.
-    fn follow(&mut self, body: &Body3, at: Vec3, camera_turn: f32) {
+    fn follow(&mut self, body: &Body3, at: Vec3, (camera_turn, camera_trick): (f32, f32)) {
+        let swung = if self.tricks.posing.now.is_some() { camera_trick } else { 0.0 };
+        self.swing += (swung - self.swing) * (SWINGS * DT);
         let going = body.vel.ground();
         let ahead = body.turn.apply(vec3(1.0, 0.0, 0.0)).ground();
         // Between the way it faces and the way it goes, so a slide shows. One
@@ -120,7 +135,7 @@ fn first_kind(seat: usize, tuning: &Tuning) -> Kind {
 /// Whether any button that drives is held.
 fn touched(input: &Input) -> bool {
     input.up || input.down || input.left || input.right || input.a || input.b || input.start
-        || input.held(LEAN_FORWARD) || input.held(LEAN_BACK)
+        || [LEAN_FORWARD, LEAN_BACK, TRICK, BIG_TRICK].into_iter().any(|act| input.held(act))
 }
 
 /// A vehicle's box seen from above: its middle, the way it faces and its half
@@ -301,7 +316,8 @@ impl World {
             }
             let at = self.followed(seat);
             if let (Some(player), Some(body)) = (&mut self.seats[seat], self.physics.body(vehicle)) {
-                player.follow(body, at.unwrap_or(body.pos), self.tuning.camera_turn);
+                let turns = (self.tuning.camera_turn, self.tuning.camera_trick);
+                player.follow(body, at.unwrap_or(body.pos), turns);
             }
         }
     }
@@ -313,7 +329,7 @@ impl World {
         let (at, view, length) = match (self.seat(seat), self.followed(seat)) {
             (Some(player), Some(at)) => (
                 at.ground().at_height(player.view_z + 6.0),
-                player.view,
+                player.view + player.swing,
                 player.ride.vehicle().chassis.x,
             ),
             _ => {
@@ -400,11 +416,18 @@ impl Seat {
         }
         if self.ride.air <= HOP {
             self.held = (input.up, input.down);
+            self.held_slide = input.b;
         } else {
             self.held = (self.held.0 && input.up, self.held.1 && input.down);
+            self.held_slide &= input.b;
         }
         let toward = |forward: bool, back: bool| f32::from(forward) - f32::from(back);
-        let pressed = toward(input.up && !self.held.0, input.down && !self.held.1);
+        let pressed = (input.up && !self.held.0, input.down && !self.held.1);
+        // Up and down pick a trick while its button is held, and lean no one.
+        let picks = self.tricks.ask(input, self.ride.kind, pressed);
+        let pressed = toward(pressed.0 && !picks.0, pressed.1 && !picks.1);
+        let spins = input.b && !self.held_slide;
+        let tricks = input.held(TRICK) || input.held(BIG_TRICK);
         let asked = toward(input.held(LEAN_FORWARD), input.held(LEAN_BACK));
         let stick = f32::from(input.aim.1) / -127.0;
         let gas = input.up || input.a;
@@ -413,6 +436,9 @@ impl Seat {
             steer: input.axis_x(),
             pitch: toward(self.held.0, self.held.1),
             lean: (pressed + asked + stick).clamp(-1.0, 1.0),
+            spin: if spins { input.axis_x() } else { 0.0 },
+            // Only those with a `roll_turn` do.
+            roll: if tricks { input.axis_x() } else { 0.0 },
             slide: input.b,
             right: input.b,
             loose: false,

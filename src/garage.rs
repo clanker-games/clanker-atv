@@ -10,10 +10,13 @@
 use engine::prelude::*;
 
 mod drawing;
+mod poses;
 
 pub use drawing::{
-    LENGTHS, LIMBS, Limb, PAINTS, SIDES, Stance, draw_rider, draw_vehicle, placed, seated,
+    LENGTHS, LIMBS, Limb, PAINTS, SIDES, Stance, draw_rider, draw_vehicle, grips, placed, posed,
+    seated,
 };
+pub use poses::{Figure, Posing, Trick};
 
 /// Scene units in a meter.
 pub const METER: f32 = 10.0;

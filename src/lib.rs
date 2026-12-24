@@ -24,6 +24,7 @@ pub mod garage;
 pub mod ride;
 pub mod seat;
 pub mod start;
+pub mod tricks;
 
 /// The canvas, in pixels.
 pub const CANVAS_SIZE: (u32, u32) = (640, 360);
@@ -81,10 +82,12 @@ pub struct Tuning {
     pub camera_back: f32,
     pub camera_up: f32,
     pub camera_turn: f32,
+    pub camera_trick: f32,
     pub camera_angle: f32,
     pub crash_toss: f32,
     pub crash_least: f32,
     pub crash_most: f32,
+    pub tricks: tricks::Worth,
     pub quad: Handling,
     pub bike: Handling,
     pub buggy: Handling,
@@ -145,6 +148,13 @@ pub enum Event {
     Started { vehicle: u32, run: u32 },
     /// It came to the run's end after `steps`, the player's `best` or not.
     Finished { vehicle: u32, run: u32, steps: u32, best: bool },
+    /// Its player did a trick, for this many points in their combo: `turns` times
+    /// round, of a flip, a spin or a roll.
+    Tricked { vehicle: u32, name: &'static str, turns: u32, points: u32 },
+    /// It landed a combo of this many tricks, the player's `best` or not.
+    Banked { vehicle: u32, points: u32, tricks: u32, best: bool },
+    /// It crashed out of one.
+    Lost { vehicle: u32, points: u32 },
 }
 
 /// The whole state of the game.
@@ -227,6 +237,8 @@ impl Game for World {
     const ACTIONS: &'static [Action] = &[
         Action::new("lean_forward", "Lean forward").key(Bind::E).pad(Bind::PadRB),
         Action::new("lean_back", "Lean back").key(Bind::Q).pad(Bind::PadLB),
+        Action::new("trick", "Trick").key(Bind::F).key(Bind::J).pad(Bind::PadWest),
+        Action::new("big_trick", "Big trick").key(Bind::C).key(Bind::K).pad(Bind::PadNorth),
     ];
     const AIM: bool = true;
 
@@ -286,6 +298,7 @@ impl Game for World {
             }
         }
         self.put_back_and_follow(events);
+        self.follow_tricks(events);
         self.follow_challenges(events);
     }
 
@@ -317,6 +330,7 @@ impl Game for World {
                 turn: body.turn,
                 wheels: &player.ride.poses(),
                 lean: player.ride.lean,
+                posing: player.tricks.posing,
                 // One no one has touched stands empty, but never one's own.
                 ridden: (player.ridden || other == seat) && player.rider == Rider::On,
             };
@@ -332,6 +346,7 @@ impl Game for World {
         self.draw_others(seat, &camera, d);
         self.draw_speed(seat, d);
         self.draw_challenges_hud(seat, &camera, d);
+        self.draw_tricks(seat, d);
         BAR.draw(&self.hints(seat), d);
     }
 
@@ -352,6 +367,11 @@ impl Game for World {
             return Err(format!("{} seats and {} inputs, not {SEATS}", self.seats.len(), self.prev_inputs.len()));
         }
         self.challenges.check()?;
+        self.tuning.tricks.check()?;
+        for (seat, player) in self.seats.iter().enumerate() {
+            let tricks = player.as_ref().map_or(Ok(()), |player| player.tricks.check());
+            tricks.map_err(|wrong| format!("seat {seat}: {wrong}"))?;
+        }
         for seat in 0..SEATS {
             let (played, there) = (self.seat(seat).is_some(), self.physics.body(seat as u32).is_some());
             if played != there {
@@ -415,6 +435,9 @@ impl Game for World {
             }
         }
         goals.reach("thrown", self.riding().any(|(_, player, _)| player.rider != Rider::On));
+        goals.reach("a_trick", player.tricks.posing.now.is_some());
+        goals.reach("a_combo", player.tricks.combo.as_ref().is_some_and(|combo| combo.times() > 1));
+        goals.reach("banked", player.tricks.best > 0);
         goals.reach("righted", self.riding().any(|(_, player, _)| player.ride.righting > 0));
     }
 
@@ -422,7 +445,8 @@ impl Game for World {
     fn next_move(&self, rng: &mut Rng) -> Option<Move> {
         let held = [
             "up", "up", "up+left", "up+right", "a+down", "up+right+b", "up+left+b", "down",
-            "down+left", "right", "a+lean_back", "a+lean_forward", "lean_forward",
+            "down+left", "right", "a+lean_back", "a+lean_forward", "lean_forward", "trick",
+            "a+trick+left", "big_trick", "a+down+trick", "up+big_trick", "b+right", "lean_back+trick",
         ];
         let swap = if rng.chance(0.08) { "start wait " } else { "" };
         let frames = rng.range_i32(15, 200);
@@ -448,7 +472,16 @@ impl World {
         if player.ride.lies > 10 {
             hints.push(Hint::key(buttons::B, "get back up"));
         } else if player.ride.air > 15 {
-            hints.push(Hint::key("^v", "lean forward and back"));
+            hints.push(Hint::key("^v", "lean"));
+            if player.ride.kind != Kind::Truck {
+                hints.push(Hint::key("{trick}", "trick"));
+            }
+            if self.tuning.handling(player.ride.kind).roll_turn > 0.0 {
+                hints.push(Hint::key("{trick}+<>", "roll"));
+            } else {
+                hints.push(Hint::key("{big_trick}", "big trick, each with <>^v too"));
+            }
+            hints.push(Hint::key("{b}+<>", "spin"));
         } else {
             hints.push(Hint::key(buttons::A, "gas"));
             hints.push(Hint::key("v", "brake"));

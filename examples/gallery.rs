@@ -4,10 +4,11 @@
 //! `springs` the suspension pressed, at rest and hanging, `scenery` the land's things, `small`
 //! the small ones close by, `stunts`, `landmarks`, `places` and
 //! `plants` the rest of the world's things, and `land` and `park` how it might look
-//! in play.
+//! in play. `tricks` is each of the rider's tricks, a picture each, on its way out and all
+//! the way: the quad behind and the bike in front.
 
 use atv::World;
-use atv::garage::{PAINTS, Stance, VEHICLES, Vehicle, WheelPose, draw_vehicle};
+use atv::garage::{Figure, PAINTS, Posing, Stance, Trick, VEHICLES, Vehicle, WheelPose, draw_vehicle};
 use engine::assets::Assets;
 use engine::prelude::*;
 
@@ -46,6 +47,7 @@ fn put(
         wheels: poses,
         lean,
         ridden: true,
+        posing: Posing::default(),
     };
     draw_vehicle(d, vehicle, paint, &stance, paint as u32);
 }
@@ -131,6 +133,7 @@ fn springs(d: &mut DrawList) {
                 wheels: &wheels,
                 lean,
                 ridden: true,
+                posing: Posing::default(),
             };
             draw_vehicle(d, vehicle, column, &stance, column as u32);
         }
@@ -408,6 +411,7 @@ fn park(d: &mut DrawList) {
             wheels: &wheels,
             lean: vec2(-0.5, 0.0),
             ridden: true,
+            posing: Posing::default(),
         };
         draw_vehicle(d, vehicle, paint, &stance, index as u32);
     }
@@ -492,6 +496,30 @@ fn land(d: &mut DrawList) {
     );
 }
 
+/// A trick a third of the way out, two thirds and all the way, in the air.
+fn trick(d: &mut DrawList, trick: Trick) {
+    let middle = vec3(0.0, 0.0, 62.0);
+    open(d, middle, vec3(-46.0, 92.0, 26.0), 0.62, 200.0);
+    floor(d, middle);
+    let rows: &[(usize, f32)] = if trick == Trick::HandsUp { &[(2, 0.0)] } else { &[(1, 0.0), (0, -34.0)] };
+    for &(index, back) in rows {
+        let vehicle = VEHICLES[index];
+        let wheels = poses(vehicle, -vehicle.droop, 0.0);
+        for (step, share) in [0.33, 0.66, 1.0].into_iter().enumerate() {
+            let now = Some(Figure { trick, right: trick != Trick::CanCan, share });
+            let stance = Stance {
+                pos: vec3(step as f32 * 30.0 - 30.0, back, 60.0 - back * 0.4),
+                turn: Turn3::about(vec3(0.0, 1.0, 0.0), -0.15),
+                wheels: &wheels,
+                lean: Vec2::ZERO,
+                posing: Posing { now, from: None, age: 8 },
+                ridden: true,
+            };
+            draw_vehicle(d, vehicle, index, &stance, step as u32);
+        }
+    }
+}
+
 fn main() {
     // The files as they are on disk, so a changed model needs no build.
     let read: Vec<(&str, Vec<u8>)> = (World::ASSETS.iter())
@@ -516,6 +544,21 @@ fn main() {
     };
     let wanted: Vec<String> = std::env::args().skip(1).collect();
     std::fs::create_dir_all("out/gallery").expect("the folder can be made");
+    let save = |d: &DrawList, name: &str| {
+        let path = format!("out/gallery/{name}.png");
+        rasterize_at(d, &assets, SIZE, Overlay::Off)
+            .write_png(&path, 1)
+            .expect("the picture can be written");
+        println!("{path}");
+    };
+    if wanted.is_empty() || wanted.iter().any(|one| one == "tricks") {
+        for which in Trick::ALL {
+            let mut d = DrawList::new();
+            trick(&mut d, which);
+            d.end_scene();
+            save(&d, &format!("trick_{}", which.name().to_lowercase().replace(' ', "_")));
+        }
+    }
     for name in [
         "line",
         "quad",
@@ -556,10 +599,6 @@ fn main() {
             }
         }
         d.end_scene();
-        let path = format!("out/gallery/{name}.png");
-        rasterize_at(&d, &assets, SIZE, Overlay::Off)
-            .write_png(&path, 1)
-            .expect("the picture can be written");
-        println!("{path}");
+        save(&d, name);
     }
 }

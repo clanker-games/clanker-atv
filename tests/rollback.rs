@@ -14,6 +14,7 @@
 use std::time::{Duration, Instant};
 
 use atv::crash::is_part;
+use atv::tricks::{BIG_TRICK, TRICK};
 use atv::{LEAN_BACK, LEAN_FORWARD, SEATS, Start, Tuning, World};
 use engine::prelude::*;
 use net::{DirectRelay, PacketHub, Rollback, RollbackLink};
@@ -40,7 +41,13 @@ fn held(seat: u32, frame: u64) -> Input {
 /// The same with a lean held for long, so whoever is in the air comes down wrong.
 fn reckless(seat: u32, frame: u64) -> Input {
     let lean = if (frame + u64::from(seat) * 11) % 160 < 80 { LEAN_BACK } else { LEAN_FORWARD };
-    Input { up: true, down: false, start: false, ..held(seat, frame) }.holding(lean)
+    let input = Input { up: true, down: false, start: false, ..held(seat, frame) }.holding(lean);
+    // And tricks, which they hold for too long.
+    match (frame + u64::from(seat) * 5) % 60 {
+        0..15 => input.holding(TRICK),
+        30..50 => input.holding(BIG_TRICK),
+        _ => input,
+    }
 }
 
 /// All six in the air over the middle, each turned over another way and with no

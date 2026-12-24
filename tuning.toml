@@ -10,12 +10,41 @@ gravity = 98.1          # units a second squared; ten units are a meter
 camera_back = 52.0      # units behind the vehicle, and its length more
 camera_up = 20.0        # units above it
 camera_turn = 4.0       # how quickly the view turns after it, a second
+camera_trick = 0.45     # radians it swings round to a side while the rider is in a
+                        # trick, to show it; 0 stays behind
 camera_angle = 1.0      # radians from the top of the view to the bottom
 
 crash_toss = 32.0       # how hard a crash throws a rider up, units a second
 crash_least = 1.2       # seconds a thrown rider is down for at least: after them
                         # they get back on once they lie still, or when asked
 crash_most = 3.0        # and at most
+
+# Tricks in the air and the combos they make: src/tricks.rs. Times are in seconds.
+[tricks]
+small_in = 0.2          # how long a small trick takes to its full reach, and back
+small_out = 0.2
+big_in = 0.32           # and a big one
+big_out = 0.28
+late = 0.5              # a rider still this far out in a trick as they land is thrown,
+                        # from 0, on the seat, to 1, all the way out
+hold = 150.0            # points a second for a trick held at its full reach
+repeat = 0.5            # what a trick is worth again in one combo, times this each time
+link = 1.5              # how long after a clean landing the next trick may still join
+                        # the combo: then it is banked
+slide = 100.0           # points a second for a slide on the ground, which keeps it open
+no_hander = 100.0       # points of each trick, before the combo multiplies them
+can_can = 120.0
+superman = 180.0
+lazy_boy = 160.0
+heel_clicker = 250.0
+nac_nac = 250.0
+cliffhanger = 350.0
+handstand = 400.0
+hands_up = 100.0        # the buggy's driver
+flip = 500.0            # once round; the second time in one jump is worth 2 more of
+                        # these, the third 3
+spin = 150.0            # each half turn, in the same way
+roll = 400.0            # once over, the buggy and the truck
 
 # How each vehicle drives.
 #
@@ -40,7 +69,10 @@ crash_most = 3.0        # and at most
 # air_follow      how much of its path the nose finds by itself in a jump: at 1 it
 #                 lands every slope with no lean, at 0 it stays level
 # lean_turn       how fast a rider who leans turns the nose in the air, radians a second
+# flip_turn       the same past 60 degrees, where a lean held is a flip
 # lean_shift      how much of an end's weight their lean moves on the ground, 0 to 1
+# spin_turn       how fast it spins flat round in the air, radians a second
+# roll_turn       how fast it rolls over its side in the air; 0 does not
 # land_angle      the furthest off the ground's slope it lands, in radians, and
 # land_speed      the hardest into the ground, in units a second, before the rider
 #                 is thrown. Each leaves less room for the other: a landing at
@@ -73,7 +105,10 @@ air_level = 3.0
 air_pitch = 0.12
 air_follow = 0.2
 lean_turn = 3.6
+flip_turn = 6.5
 lean_shift = 0.35
+spin_turn = 5.2
+roll_turn = 0.0
 land_angle = 0.65
 land_speed = 150.0
 balance = 0.0
@@ -104,7 +139,10 @@ air_level = 4.0
 air_pitch = 0.12
 air_follow = 0.2
 lean_turn = 4.6
+flip_turn = 7.5
 lean_shift = 0.4
+spin_turn = 5.8
+roll_turn = 0.0
 land_angle = 0.65
 land_speed = 160.0
 balance = 12.0
@@ -135,7 +173,10 @@ air_level = 2.5
 air_pitch = 0.1
 air_follow = 0.4
 lean_turn = 2.2
+flip_turn = 4.0
 lean_shift = 0.15
+spin_turn = 3.8
+roll_turn = 4.6
 land_angle = 0.0
 land_speed = 0.0
 balance = 0.0
@@ -166,7 +207,10 @@ air_level = 2.0
 air_pitch = 0.12
 air_follow = 0.5
 lean_turn = 1.2
+flip_turn = 2.6
 lean_shift = 0.08
+spin_turn = 2.8
+roll_turn = 3.6
 land_angle = 0.0
 land_speed = 0.0
 balance = 0.0

@@ -20,7 +20,7 @@ use engine::prelude::*;
 use physics::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::garage::{LENGTHS, LIMBS, Limb, METER, SIDES, placed, seated};
+use crate::garage::{LENGTHS, LIMBS, Limb, METER, SIDES, placed, posed, seated};
 use crate::ride::{LANDING_AIR, Landing, cross, unit};
 use crate::seat::{SEATS, Seat};
 use crate::{Event, Map, Tuning, World, ground};
@@ -283,7 +283,8 @@ pub(crate) fn throw(
 
     // Off the top of it, and from under one that is over, out the way it goes or
     // to a side, wherever there is room.
-    let sits = placed(&seated(kind, player.ride.lean, &player.ride.poses()), vehicle.pos, vehicle.turn);
+    let sits = posed(kind, player.ride.lean, &player.ride.poses(), &player.tricks.posing);
+    let sits = placed(&sits, vehicle.pos, vehicle.turn);
     let ways = [
         if up.z > 0.2 { up } else { Vec3::ZERO },
         ahead + vec3(0.0, 0.0, 0.3),
@@ -485,7 +486,8 @@ impl World {
     }
 }
 
-/// Throws the rider of a landing that was too bad to ride out.
+/// Throws the rider of a landing that was too bad to ride out, or who was still
+/// out in a trick.
 pub(crate) fn land(
     seat: usize,
     player: &mut Seat,
@@ -494,7 +496,9 @@ pub(crate) fn land(
     map: Map,
     landing: &Landing,
 ) -> bool {
-    let bad = landing.strain(tuning.handling(player.ride.kind)) > 1.0;
+    let handling = tuning.handling(player.ride.kind);
+    let late = handling.throws() && player.tricks.reach() > tuning.tricks.late;
+    let bad = landing.strain(handling) > 1.0 || late;
     if !(bad && player.ridden && player.rider == Rider::On) {
         return false;
     }

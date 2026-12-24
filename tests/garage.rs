@@ -3,7 +3,7 @@
 //! places `src/garage.rs` says.
 
 use atv::World;
-use atv::garage::{PAINTS, Stance, VEHICLES, Vehicle, WheelPose, draw_vehicle};
+use atv::garage::{PAINTS, Posing, Stance, VEHICLES, Vehicle, WheelPose, draw_vehicle};
 use engine::assets::Assets;
 use engine::prelude::*;
 
@@ -26,6 +26,7 @@ fn drawn(
         wheels,
         lean,
         ridden: true,
+        posing: Posing::default(),
     };
     draw_vehicle(&mut d, vehicle, paint, &stance, 7);
     d.end_scene();

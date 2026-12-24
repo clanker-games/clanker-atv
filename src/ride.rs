@@ -61,6 +61,12 @@ const LEAN_STOPS: f32 = 16.0;
 /// steers, and the steps in the air by which a hop has become a jump.
 const HOP_FOLLOWS: f32 = 0.6;
 const HOPS: (f32, f32) = (20.0, 40.0);
+/// A chassis whose up is less upright than this is in a flip: past 60 degrees.
+const FLIPS: f32 = 0.5;
+/// How near its path, in radians, a spin that is let go of finds its way to it,
+/// and how firmly, radians a second.
+const SPIN_FINDS: f32 = 1.0;
+const SPIN_FOLLOWS: f32 = 6.0;
 /// Slower than this, in units a second, how a landing is turned counts for less.
 const SLOW: f32 = 60.0;
 /// The furthest over, in radians, that a bike is still held up.
@@ -124,7 +130,10 @@ pub struct Handling {
     pub air_pitch: f32,
     pub air_follow: f32,
     pub lean_turn: f32,
+    pub flip_turn: f32,
     pub lean_shift: f32,
+    pub spin_turn: f32,
+    pub roll_turn: f32,
     pub land_angle: f32,
     pub land_speed: f32,
     pub balance: f32,
@@ -154,7 +163,10 @@ impl Handling {
             ("damp_bump", self.damp_bump),
             ("damp_droop", self.damp_droop),
             ("lean_turn", self.lean_turn),
+            ("flip_turn", self.flip_turn),
             ("lean_shift", self.lean_shift),
+            ("spin_turn", self.spin_turn),
+            ("roll_turn", self.roll_turn),
             ("land_angle", self.land_angle),
             ("land_speed", self.land_speed),
             ("balance", self.balance),
@@ -190,6 +202,11 @@ pub struct Controls {
     /// the nose turns that way for as long as they do, and stays where they let
     /// go. On the ground it is their weight on the front or the rear wheels.
     pub lean: f32,
+    /// In the air, 1 spins it to the right and -1 to the left, flat round, for
+    /// as long as it is asked.
+    pub spin: f32,
+    /// In the air, 1 rolls it over its right side and -1 over its left.
+    pub roll: f32,
     /// Locks the rear wheels.
     pub slide: bool,
     /// Asks to be put back on its wheels, for a vehicle that lies.
@@ -265,6 +282,8 @@ pub struct Ride {
     pub air: u32,
     /// Whether the rider has leaned since then, and so set the nose themselves.
     pub set_nose: bool,
+    /// Whether it has been spun since then.
+    pub set_spin: bool,
     /// Steps it has lain still.
     pub lies: u32,
     /// Steps left of a righting, 0 when it is not being righted.
@@ -301,6 +320,7 @@ impl Ride {
             lean: Vec2::ZERO,
             air: 0,
             set_nose: false,
+            set_spin: false,
             lies: 0,
             righting: 0,
         }
@@ -334,6 +354,7 @@ impl Ride {
             lean: Vec2::ZERO,
             air: 0,
             set_nose: false,
+            set_spin: false,
             lies: 0,
             righting: 0,
         };
@@ -459,6 +480,7 @@ impl Ride {
         }
         let air = std::mem::take(&mut self.air);
         self.set_nose = false;
+        self.set_spin = false;
         if air < LANDING_AIR {
             return None;
         }
@@ -511,6 +533,13 @@ impl Ride {
         let flying = self.air > 0;
         if flying {
             self.turn_nose(physics, chassis, controls, handling);
+            self.turn_round(physics, chassis, controls, handling);
+            if controls.roll != 0.0 && handling.roll_turn > 0.0 {
+                let leaning = -chassis.spin.dot(chassis.ahead);
+                let wanted = controls.roll.clamp(-1.0, 1.0) * handling.roll_turn;
+                chassis.speed_turn(physics, chassis.ahead * (-LEAN_TAKES * (wanted - leaning)));
+                return;
+            }
         }
         // Upside down it turns on as it was, so a flip comes round.
         if chassis.up.z <= 0.0 {
@@ -574,7 +603,11 @@ impl Ride {
         let rising = -chassis.spin.dot(chassis.side);
         self.set_nose |= lean != 0.0;
         let faster = if lean != 0.0 {
-            LEAN_TAKES * (-lean * handling.lean_turn - rising)
+            // Past a steep slope it is a flip, tucked in and quicker, until it is
+            // nearly round.
+            let flips = chassis.up.z < FLIPS;
+            let turn = if flips { handling.flip_turn } else { handling.lean_turn };
+            LEAN_TAKES * (-lean * turn - rising)
         } else if chassis.up.z <= 0.0 {
             return;
         } else if self.set_nose {
@@ -584,11 +617,45 @@ impl Ride {
             let nose = trig::atan2(chassis.ahead.z, chassis.ahead.ground().length().max(0.05));
             let path = trig::atan2(chassis.vel.z, chassis.vel.ground().length().max(40.0));
             let tipped = controls.pitch.clamp(-1.0, 1.0) * handling.air_pitch;
+            // One that was spun meets the slope with the end it has ahead.
+            let faces = if self.set_spin { chassis.faces_its_way() } else { 1.0 };
+            let path = path * faces;
             let jump = ((self.air as f32 - HOPS.0) / (HOPS.1 - HOPS.0)).clamp(0.0, 1.0);
             let follow = HOP_FOLLOWS + (handling.air_follow - HOP_FOLLOWS) * jump;
             k * k * (path * follow - tipped - nose) - 1.6 * k * rising
         };
         chassis.speed_turn(physics, chassis.side * -faster);
+    }
+
+    /// A spin in the air, flat round, for as long as it is asked. Let go of, it
+    /// finds its way to its path if it is near it, either end first, so one that
+    /// is nearly round lands straight, and else it stops where it is.
+    fn turn_round(
+        &mut self,
+        physics: &mut Physics3,
+        chassis: &Chassis,
+        controls: &Controls,
+        handling: &Handling,
+    ) {
+        let spin = controls.spin.clamp(-1.0, 1.0);
+        self.set_spin |= spin != 0.0 && handling.spin_turn > 0.0;
+        if !self.set_spin {
+            return;
+        }
+        let turning = chassis.spin.dot(chassis.up);
+        let going = chassis.vel.ground();
+        let faster = if spin != 0.0 {
+            LEAN_TAKES * (spin * handling.spin_turn - turning)
+        } else if chassis.up.z > 0.5 && going.length() > SLOW {
+            let off = wrapped(going.angle() - chassis.ahead.ground().angle());
+            let back = wrapped(off + std::f32::consts::PI);
+            let off = if back.abs() < off.abs() { back } else { off };
+            let finds = if off.abs() < SPIN_FINDS { SPIN_FOLLOWS * SPIN_FOLLOWS * off } else { 0.0 };
+            finds - 2.0 * SPIN_FOLLOWS * turning
+        } else {
+            -LEAN_STOPS * turning
+        };
+        chassis.speed_turn(physics, chassis.up * faster);
     }
 
     /// Starts putting it back on its wheels, if it is not on them. A
@@ -687,6 +754,13 @@ impl Chassis {
     /// A place given from the chassis's origin, in the world.
     fn at(&self, local: Vec3) -> Vec3 {
         self.pos + self.turn.apply(local)
+    }
+
+    /// How far it faces the way it goes, seen from above: 1 all of it, -1 for one
+    /// that goes tail first.
+    fn faces_its_way(&self) -> f32 {
+        let (ahead, going) = (self.ahead.ground(), self.vel.ground());
+        ahead.dot(going) / (ahead.length() * going.length()).max(1.0e-3)
     }
 
     /// How fast the place `at` on it moves.
