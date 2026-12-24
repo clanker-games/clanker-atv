@@ -235,7 +235,7 @@ fn every_vehicle_laps_it() {
 fn the_quad_and_the_bike_lap_it_with_their_riders_on() {
     let wrong: Vec<String> = each(8, |index| {
         let kind = [Kind::Quad, Kind::Bike][index % 2];
-        let (behind, most) = [(32.0, 115.0), (45.0, 125.0), (60.0, 130.0), (20.0, 140.0)][index / 2];
+        let (behind, most) = [(32.0, 115.0), (60.0, 120.0), (45.0, 130.0), (40.0, 140.0)][index / 2];
         let (drive, _) = lapped(kind, 2, most, behind);
         (drive.laps.len() < 2 || !drive.thrown.is_empty())
             .then(|| format!("{kind:?} at {most} from {behind}: {drive:?}"))
