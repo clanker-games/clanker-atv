@@ -1,4 +1,4 @@
-//! What there is to do in the basin besides driving: timed runs through
+//! What there is to do besides driving: laps of the BMX track, and in the basin timed runs through
 //! checkpoints, big jumps with a name, and cans of fuel to find.
 //!
 //! Each player has their own of all of it, kept by seat in the state, so in a
@@ -14,14 +14,16 @@ use physics::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::garage::METER;
-use crate::start::Map;
-use crate::{CANVAS_SIZE, Event, HUD_INK, SEATS, World, basin};
+use crate::travel::Map;
+use crate::{CANVAS_SIZE, Event, HUD_INK, SEATS, World, basin, bmx};
 
 /// A way through checkpoints against the clock.
 #[derive(Debug)]
 pub struct Run {
+    /// The land it is on.
+    pub map: Map,
     pub name: &'static str,
-    /// Its gate, one of `basin::THINGS`, and the way it is driven through.
+    /// Its gate, a `start_gate` that stands there, and the way it is driven through.
     pub gate: Vec2,
     pub heading: f32,
     /// The checkpoints in their order, the last of them its end.
@@ -34,8 +36,9 @@ pub struct Run {
 const SILVER: f32 = 1.15;
 const BRONZE: f32 = 1.4;
 
-pub const RUNS: [Run; 6] = [
+pub const RUNS: [Run; 7] = [
     Run {
+        map: Map::Basin,
         name: "DIRT TRACK",
         gate: vec2(4000.0, 2862.0),
         heading: -std::f32::consts::FRAC_PI_2,
@@ -51,6 +54,7 @@ pub const RUNS: [Run; 6] = [
         gold: 21.0,
     },
     Run {
+        map: Map::Basin,
         name: "CANYON RUN",
         gate: vec2(2790.0, 2020.0),
         heading: -0.847,
@@ -68,6 +72,7 @@ pub const RUNS: [Run; 6] = [
         gold: 28.0,
     },
     Run {
+        map: Map::Basin,
         name: "DUNE DASH",
         gate: vec2(610.0, 3130.0),
         heading: std::f32::consts::FRAC_PI_2,
@@ -82,6 +87,7 @@ pub const RUNS: [Run; 6] = [
         gold: 24.0,
     },
     Run {
+        map: Map::Basin,
         name: "BIG CLIMB",
         gate: vec2(2800.0, 4070.0),
         heading: 0.0,
@@ -95,6 +101,7 @@ pub const RUNS: [Run; 6] = [
         gold: 17.0,
     },
     Run {
+        map: Map::Basin,
         name: "CAMEL RUN",
         gate: vec2(640.0, 1240.0),
         heading: std::f32::consts::FRAC_PI_2,
@@ -107,6 +114,7 @@ pub const RUNS: [Run; 6] = [
         gold: 11.0,
     },
     Run {
+        map: Map::Basin,
         name: "RING ROAD",
         gate: vec2(1904.0, 1125.0),
         heading: -0.28,
@@ -123,11 +131,30 @@ pub const RUNS: [Run; 6] = [
         ],
         gold: 52.0,
     },
+    Run {
+        map: Map::Bmx,
+        name: "BMX LAP",
+        gate: bmx::GATE,
+        heading: 0.0,
+        places: &[
+            vec2(1335.0, 275.0),
+            vec2(800.0, 390.0),
+            vec2(265.0, 505.0),
+            vec2(800.0, 620.0),
+            vec2(1335.0, 735.0),
+            vec2(700.0, 850.0),
+            vec2(135.0, 500.0),
+            bmx::GATE,
+        ],
+        gold: 39.0,
+    },
 ];
 
 /// How near a checkpoint one has to come, and how far to a gate's side it is
 /// still driven through, in units.
 const PASSES: f32 = 72.0;
+/// The same on the BMX track, for who runs wide over a bank.
+const PASSES_BMX: f32 = 105.0;
 const GATE_HALF: f32 = 58.0;
 /// Seconds without a checkpoint that end a run.
 const GIVES_UP: f32 = 40.0;
@@ -273,15 +300,22 @@ impl Challenges {
         Challenges { clock: 0, seats: vec![Outing::default(); SEATS] }
     }
 
-    /// Ok, or what no play leads to.
-    pub fn check(&self) -> Result<(), String> {
+    /// Ends what is on, for everyone: they go to another land.
+    pub(crate) fn leave(&mut self) {
+        for outing in &mut self.seats {
+            (outing.under, outing.flight, outing.word) = (None, None, None);
+        }
+    }
+
+    /// Ok, or what no play leads to on a land.
+    pub fn check(&self, map: Map) -> Result<(), String> {
         if self.seats.len() != SEATS {
             return Err(format!("the challenges of {} seats, not {SEATS}", self.seats.len()));
         }
         for (seat, outing) in self.seats.iter().enumerate() {
             if let Some(under) = outing.under {
                 let run = RUNS.get(usize::from(under.run));
-                if run.is_none_or(|run| usize::from(under.next) >= run.places.len()) {
+                if run.is_none_or(|run| run.map != map || usize::from(under.next) >= run.places.len()) {
                     return Err(format!("seat {seat} is on {under:?}, which is no run"));
                 }
             }
@@ -305,16 +339,18 @@ impl Outing {
     }
 
     /// Reads where a vehicle is now, after the step's physics.
-    fn follow(&mut self, vehicle: u32, air: u32, body: &Body3, events: &mut Vec<Event>) {
+    fn follow(&mut self, map: Map, vehicle: u32, air: u32, body: &Body3, events: &mut Vec<Event>) {
         if let Some((_, age)) = &mut self.word {
             *age += 1;
             if *age > STANDS {
                 self.word = None;
             }
         }
-        self.find(vehicle, body, events);
-        self.fly(vehicle, air, body, events);
-        self.race(vehicle, body, events);
+        if map == Map::Basin {
+            self.find(vehicle, body, events);
+        }
+        self.fly(map, vehicle, air, body, events);
+        self.race(map, vehicle, body, events);
     }
 
     fn find(&mut self, vehicle: u32, body: &Body3, events: &mut Vec<Event>) {
@@ -332,7 +368,7 @@ impl Outing {
 
     /// Measures a jump from where the last wheel left the ground to where the
     /// first came down. It counts once its driver has ridden on.
-    fn fly(&mut self, vehicle: u32, air: u32, body: &Body3, events: &mut Vec<Event>) {
+    fn fly(&mut self, map: Map, vehicle: u32, air: u32, body: &Body3, events: &mut Vec<Event>) {
         let upright = body.turn.apply(vec3(0.0, 0.0, 1.0)).z > 0.6;
         let Some(flight) = &mut self.flight else {
             if air == 1 {
@@ -370,7 +406,9 @@ impl Outing {
         let best = meters > self.longest;
         self.longest = self.longest.max(meters);
         let leap = LEAPS.iter().position(|leap| {
-            from.distance(leap.from) < LEAP_REACH && down.distance(leap.to) < LEAP_REACH
+            map == Map::Basin
+                && from.distance(leap.from) < LEAP_REACH
+                && down.distance(leap.to) < LEAP_REACH
         });
         if let Some(leap) = leap {
             let first = self.leaps & (1 << leap) == 0;
@@ -382,14 +420,15 @@ impl Outing {
         }
     }
 
-    fn race(&mut self, vehicle: u32, body: &Body3, events: &mut Vec<Event>) {
+    fn race(&mut self, map: Map, vehicle: u32, body: &Body3, events: &mut Vec<Event>) {
         let at = body.pos.ground();
         if let Some(under) = &mut self.under {
             under.steps += 1;
             under.since += 1;
             let index = usize::from(under.run);
             let places = RUNS[index].places;
-            if at.distance(places[usize::from(under.next)]) < PASSES {
+            let passes = if map == Map::Bmx { PASSES_BMX } else { PASSES };
+            if at.distance(places[usize::from(under.next)]) < passes {
                 under.next += 1;
                 under.since = 0;
                 let (run, steps) = (under.run, under.steps);
@@ -412,7 +451,7 @@ impl Outing {
         // Through a gate the way it is driven, whatever else is on: the one that
         // goes through it again begins again.
         let before = at - body.vel.ground() * DT;
-        for (run, of) in (0..).zip(&RUNS) {
+        for (run, of) in (0..).zip(&RUNS).filter(|(_, of)| of.map == map) {
             let way = Vec2::from_angle(of.heading);
             let (was, is) = ((before - of.gate).dot(way), (at - of.gate).dot(way));
             let to = at - of.gate;
@@ -448,7 +487,8 @@ impl World {
     /// Every seat's challenges, last in a step: the vehicles are where they go.
     pub(crate) fn follow_challenges(&mut self, events: &mut Vec<Event>) {
         self.challenges.clock = self.challenges.clock.wrapping_add(1);
-        if self.start.map() != Map::Basin {
+        let map = self.start.map();
+        if map == Map::Course {
             return;
         }
         for seat in 0..SEATS {
@@ -461,7 +501,7 @@ impl World {
             };
             let Some(body) = self.physics.body(seat as u32) else { continue };
             if player.ridden {
-                self.challenges.seats[seat].follow(seat as u32, player.ride.air, body, events);
+                self.challenges.seats[seat].follow(map, seat as u32, player.ride.air, body, events);
             }
         }
     }
@@ -484,11 +524,12 @@ impl World {
 
     /// The cans a seat has not found, and the checkpoint it drives to, in the scene.
     pub(crate) fn draw_challenges(&self, seat: usize, eye: Vec3, d: &mut DrawList) {
-        if self.start.map() != Map::Basin {
+        let map = self.start.map();
+        if map == Map::Course {
             return;
         }
         let (outing, now) = (&self.challenges.seats[seat], self.challenges.clock);
-        for (can, (at, over)) in (0..).zip(CANS) {
+        for (can, (at, over)) in (0..).zip(CANS).filter(|_| map == Map::Basin) {
             let off = at.distance(eye.ground());
             if outing.cans & (1 << can) != 0 || off > CAN_REACH {
                 continue;
@@ -505,7 +546,7 @@ impl World {
         }
         let Some((next, after)) = self.next_places(seat) else { return };
         let from = self.physics.body(seat as u32).map_or(eye.ground(), |body| body.pos.ground());
-        let ground = |at: Vec2| at.at_height(basin::ground(at));
+        let ground = |at: Vec2| at.at_height(map.ground(at).unwrap_or(0.0));
         d.solid("checkpoint", ground(next)).turn((next - from).angle()).no_shadow().shine(0.8).tag("next", 0);
         // A thin light over it, seen over the hills between.
         d.block(ground(next) + vec3(0.0, 0.0, 230.0), vec3(3.0, 3.0, 300.0), GOLD)
@@ -521,21 +562,23 @@ impl World {
     /// last word.
     pub(crate) fn draw_challenges_hud(&self, seat: usize, camera: &Camera3, d: &mut DrawList) {
         let (Some(_), Some(body)) = (self.seat(seat), self.physics.body(seat as u32)) else { return };
-        if self.start.map() != Map::Basin {
+        let map = self.start.map();
+        if map == Map::Course {
             return;
         }
         let outing = &self.challenges.seats[seat];
         let wide = CANVAS_SIZE.0 as f32;
         let found = format!("CANS {}/{}", outing.cans.count_ones(), CANS.len());
         let leapt = format!("LEAPS {}/{}", outing.leaps.count_ones(), LEAPS.len());
-        for (row, said) in [(0.0, &found), (1.0, &leapt)] {
+        let both = [(0.0, &found), (1.0, &leapt)];
+        for (row, said) in both.into_iter().filter(|_| map == Map::Basin) {
             let at = vec2(wide - 8.0 - glyphs(said), 8.0 + row * 11.0);
             d.rect(Rect::new(at.x - 3.0, at.y - 2.0, glyphs(said) + 5.0, 11.0), PLATE).tag("hud", 1);
             d.text(at, said.as_str(), HUD_INK).tag("hud", 1);
         }
 
         let near = (RUNS.iter().enumerate())
-            .find(|(_, run)| run.gate.distance(body.pos.ground()) < 320.0);
+            .find(|(_, run)| run.map == map && run.gate.distance(body.pos.ground()) < 320.0);
         if let Some(under) = outing.under {
             let run = &RUNS[usize::from(under.run)];
             let line = format!("{}  {}/{}", run.name, under.next, run.places.len());
@@ -584,10 +627,8 @@ impl World {
             }
             Word::GaveUp { run } => ("RUN ENDED".to_string(), RUNS[usize::from(run)].name.to_string()),
         };
-        // It goes as it came, the last half second at half its strength.
-        let fades = |color: Color| if age + 30 > STANDS { color.with_alpha(120) } else { color };
-        middle(d, 74.0, 2, &big, fades(GOLD));
-        middle(d, 94.0, 1, &small, fades(PALE));
+        middle(d, 74.0, 2, &big, fades(GOLD, age, STANDS));
+        middle(d, 94.0, 1, &small, fades(PALE, age, STANDS));
     }
 
     /// How far off the next place is: over it, or at the side of the picture to
@@ -595,7 +636,7 @@ impl World {
     fn point_to(&self, next: Vec2, from: Vec3, camera: &Camera3, d: &mut DrawList) {
         let high = CANVAS_SIZE.1 as f32;
         let wide = CANVAS_SIZE.0 as f32;
-        let place = next.at_height(basin::ground(next) + 95.0);
+        let place = next.at_height(self.start.map().ground(next).unwrap_or(0.0) + 95.0);
         let far = next.distance(from.ground()) / METER;
         let ahead = (camera.at - camera.from).ground();
         let to = next - camera.from.ground();
@@ -625,8 +666,14 @@ fn glyphs(text: &str) -> f32 {
     text.len() as f32 * 8.0
 }
 
+/// The color of a word that goes as it came: the last half second of its steps at half
+/// its strength.
+pub(crate) fn fades(color: Color, age: u32, stands: u32) -> Color {
+    if age + 30 > stands { color.with_alpha(120) } else { color }
+}
+
 /// A line of text in the middle of the picture, on a plate.
-fn middle(d: &mut DrawList, y: f32, scale: u32, text: &str, color: Color) {
+pub(crate) fn middle(d: &mut DrawList, y: f32, scale: u32, text: &str, color: Color) {
     if text.is_empty() {
         return;
     }

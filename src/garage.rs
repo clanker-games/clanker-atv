@@ -60,6 +60,10 @@ pub const ASSETS: &[AssetFile<'static>] = &[
         bytes: include_bytes!("../assets/places.mesh"),
     },
     AssetFile {
+        name: "bmx.mesh",
+        bytes: include_bytes!("../assets/bmx.mesh"),
+    },
+    AssetFile {
         name: "basin.land",
         bytes: include_bytes!("../assets/basin.land"),
     },

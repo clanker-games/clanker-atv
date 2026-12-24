@@ -12,6 +12,7 @@ What the owner has said is under "Decided". All else is a suggestion until the o
 - Later, not now: many variations of tag, and things like a missile that flies straight (2026-12-21).
 - Flips and other tricks are in for the fun of them, and need give no advantage (2026-12-21).
 - The first level is one desert basin of 480 by 480 meters, built in two passes: the land, roads and landmarks first, then cover, plants and small props (2026-12-21).
+- A second map, much smaller, like a BMX track of sorts (2026-12-23).
 - The engine's open world (A190) and shared worlds (A191) are being built now, so the game starts with its assets and its suspension, which wait for neither.
 
 ## Suggested
@@ -29,6 +30,8 @@ What the owner has said is under "Decided". All else is a suggestion until the o
 
 - Choices of the basin's second pass for the owner to rule on: the times for gold; that cans, times and jumps last only until the game is closed, as it has no saves; that they are not shared in a match; the names; and that plants stop a vehicle dead.
 
+- Choices of the BMX track for the owner to rule on: its size and its order of jumps; the grass and the dark banks; that a map is picked with M or in the menu while playing, and that a match goes when more than half of its riders want to; and that there is no race with a start for all, only each player's own laps.
+
 ## Units
 
 - Ten units are a meter. x is right and y is down seen from above, z is up. A vehicle faces +x.
@@ -44,3 +47,4 @@ What the owner has said is under "Decided". All else is a suggestion until the o
 - The basin's second pass (2026-12-23), after the owner found it flat plains with little to do: in `src/basin/hills.rs` jumps, humps, a bowl, a snake of a ridge, a great hill, dunes and a banked dirt track, in every stretch that was empty; in `src/basin/cover.rs` cacti, trees and boulders; and the pumpjacks rock. The stunt park's run, the town and the wreck keep level ground.
 - Things to do there, in `src/challenges.rs`: six timed runs with medals, eight named jumps and 28 cans, each player's own. None gives anything in tag, and the hills and the ridge are to be chased over.
 - The models of the world. The quad goes round the loop from 170 units a second and the buggy from 150 to 210. The truck bottoms out in it, and the bike falls, since `src/ride.rs` balances it from the ground and not from the wall it is on. `berm` has not been driven.
+- The BMX track, in `src/bmx.rs` (2026-12-23): 152 by 101 meters inside a fence, a fifteenth of the basin's ground. One closed lap of 550 meters: down a start hill of four and a half meters, a double and a table, a bank, rollers and a step up, a bank the other way, a triple and two tables, a bank, seven whoops and the big table, and back up. It is laps against the clock, `BMX LAP` in `src/challenges.rs`. `src/travel.rs` is how players pick a map and go there together.

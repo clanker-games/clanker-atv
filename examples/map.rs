@@ -1,11 +1,12 @@
 //! Draws the whole basin from straight above to `out/map/map.png`, and with a
 //! place, `cargo run -q --release --example map -- X,Y,Z X,Y,Z NAME`, the basin
-//! as seen from the first toward the second.
+//! as seen from the first toward the second. With `bmx` before that it is the BMX track,
+//! from above to `out/map/bmx.png`.
 
 use std::path::Path;
 
 use atv::basin::{self, BASIN, MIDDLE};
-use atv::{GRADE, LIGHT, TINT, World};
+use atv::{GRADE, LIGHT, TINT, World, bmx};
 use engine::assets::Assets;
 use engine::prelude::*;
 
@@ -19,9 +20,18 @@ fn place(text: &str) -> Vec3 {
 
 fn main() {
     let assets = Assets::of::<World>().unwrap_or_else(|errors| panic!("{errors}"));
-    let asked: Vec<String> = std::env::args().skip(1).collect();
+    let mut asked: Vec<String> = std::env::args().skip(1).collect();
+    let on_bmx = asked.first().is_some_and(|word| word == "bmx");
+    if on_bmx {
+        asked.remove(0);
+    }
     let (camera, size, name) = match &asked[..] {
         [from, at, name] => (Camera3::look(place(from), place(at)), (1280, 720), name.as_str()),
+        _ if on_bmx => {
+            let middle = bmx::track::SIZE * 0.5;
+            let from = (middle + vec2(0.0, 3.0)).at_height(2000.0);
+            (Camera3::look(from, middle.at_height(0.0)).height(bmx::track::SIZE.y * 1.04), (1500, 1000), "bmx")
+        }
         _ => {
             // As nearly straight down as a camera that is never rolled can look.
             let from = (MIDDLE + vec2(0.0, 6.0)).at_height(3000.0);
@@ -32,7 +42,9 @@ fn main() {
     d.clear(SKY.1);
     let scene = d.scene(camera).light(LIGHT).soft().baked(basin::shade::STEPS).tint(TINT.0, TINT.1);
     scene.sky(SKY.0, SKY.1);
-    if name == "map" {
+    if on_bmx {
+        bmx::draw(&mut d);
+    } else if name == "map" {
         basin::draw_whole(&mut d);
     } else {
         basin::draw(&mut d, camera.from, 0);

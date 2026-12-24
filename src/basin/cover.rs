@@ -11,6 +11,7 @@ use super::shape::{self, CELL, CELLS, Ground, Kind};
 use super::{BASIN, THINGS, assets, ground, hills};
 use crate::challenges::{CANS, RUNS};
 use crate::start::Start;
+use crate::travel::Map;
 
 /// The id of the first one's body.
 pub const FIRST_COVER: u32 = 100;
@@ -69,7 +70,7 @@ fn is_free(at: Vec2) -> bool {
     let cell = at / CELL as f32;
     let (i, j) = ((cell.x as usize).min(last), (cell.y as usize).min(last));
     let ground_of = Ground::get();
-    let on_a_line = RUNS.iter().any(|run| {
+    let on_a_line = RUNS.iter().filter(|run| run.map == Map::Basin).any(|run| {
         let mut from = run.gate - Vec2::from_angle(run.heading) * 160.0;
         std::iter::once(run.gate).chain(run.places.iter().copied()).any(|to| {
             let off = shape::off_line(at, from, to).0;

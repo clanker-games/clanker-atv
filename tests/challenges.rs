@@ -5,8 +5,11 @@
 use atv::basin::{self, THINGS, shape};
 use atv::challenges::{CANS, LEAPS, Leap, RUNS, Run, medal};
 use atv::ride::{Kind, wrapped};
-use atv::{Event, SEATS, Start, Tuning, World};
+use atv::{Event, Map, SEATS, Start, Tuning, World};
 use engine::prelude::*;
+
+/// How many of the runs are the basin's: the first of them. `tests/bmx.rs` has the other.
+const RUNS_HERE: usize = 6;
 
 /// A basin with the first seat's vehicle at a place, and nobody else's in the way.
 fn world(kind: Kind, from: Vec2, heading: f32) -> World {
@@ -107,7 +110,7 @@ fn each<T: Send>(count: usize, run: impl Fn(usize) -> T + Sync) -> Vec<T> {
 
 #[test]
 fn every_run_is_driven_from_its_gate_to_its_end_by_every_vehicle() {
-    let lost: Vec<String> = each(RUNS.len() * Kind::ALL.len(), |index| {
+    let lost: Vec<String> = each(RUNS_HERE * Kind::ALL.len(), |index| {
         driven(Kind::ALL[index % 4], index / 4, 150.0).err()
     })
     .into_iter()
@@ -119,8 +122,9 @@ fn every_run_is_driven_from_its_gate_to_its_end_by_every_vehicle() {
 #[test]
 fn every_run_has_a_gate_that_faces_its_way() {
     let gates: Vec<_> = THINGS.iter().filter(|thing| thing.name == "start_gate").collect();
-    assert_eq!(gates.len(), RUNS.len());
-    for (gate, run) in gates.iter().zip(&RUNS) {
+    let here: Vec<&Run> = RUNS.iter().filter(|run| run.map == Map::Basin).collect();
+    assert_eq!((gates.len(), RUNS_HERE), (here.len(), here.len()));
+    for (gate, run) in gates.into_iter().zip(here) {
         assert_eq!((gate.at, gate.turn), (run.gate, run.heading), "{}", run.name);
         assert!(run.places.len() > 3 && run.gold > 5.0);
     }
@@ -286,7 +290,7 @@ fn every_new_start_goes_through_its_gate() {
 #[ignore = "it prints numbers and checks nothing"]
 fn measure() {
     for most in [150.0, 190.0, 1000.0] {
-        let all = each(RUNS.len() * Kind::ALL.len(), |index| driven(Kind::ALL[index % 4], index / 4, most));
+        let all = each(RUNS_HERE * Kind::ALL.len(), |index| driven(Kind::ALL[index % 4], index / 4, most));
         for (index, drive) in all.into_iter().enumerate() {
             let said = drive.map(|steps| format!("{:.1} s", steps as f32 / 60.0));
             println!("{most} {:?} {}: {said:?}", Kind::ALL[index % 4], RUNS[index / 4].name);

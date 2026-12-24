@@ -133,7 +133,7 @@ fn first_kind(seat: usize, tuning: &Tuning) -> Kind {
 }
 
 /// Whether any button that drives is held.
-fn touched(input: &Input) -> bool {
+pub(crate) fn touched(input: &Input) -> bool {
     input.up || input.down || input.left || input.right || input.a || input.b || input.start
         || [LEAN_FORWARD, LEAN_BACK, TRICK, BIG_TRICK].into_iter().any(|act| input.held(act))
 }
@@ -202,6 +202,24 @@ impl World {
             }
         }
         self.start.slot(best.0)
+    }
+
+    /// Puts everyone on the land the world has now, each in the vehicle they had.
+    pub(crate) fn set_down(&mut self) {
+        let mut riders = 0;
+        for seat in 0..SEATS {
+            let Some(player) = &self.seats[seat] else {
+                continue;
+            };
+            let (kind, ridden) = (player.ride.kind, player.ridden);
+            // Their best combo is theirs on every land.
+            let best = player.tricks.best;
+            let at = self.start.slot_among(seat, ridden.then_some(riders));
+            riders += usize::from(ridden);
+            let mut new = Seat::new(kind, &mut self.physics, seat, at, &self.tuning);
+            (new.ridden, new.tricks.best) = (ridden, best);
+            self.seats[seat] = Some(new);
+        }
     }
 
     /// Takes the vehicle of a player who left off the land, and puts one there

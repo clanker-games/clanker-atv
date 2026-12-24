@@ -11,6 +11,8 @@ v0.3, dated today, and commits nothing. -->
 
 ## Gameplay
 
+- A second map, the BMX track: a small fenced lap with a start hill, doubles, tables, a triple, rollers, whoops and banked turns, and a clock on every lap.
+- Pick the map while you play: M, or Pick a map in the menu. In a match everyone goes together once more than half the riders want to.
 - Tricks: in the air on the quad or the bike, F, or X on a gamepad, is a trick, and C, or Y, a big one. Each is another with left or right, up or down: eight in all, from a no hander to a handstand. Hold the button to stay out in it, and be back on the seat before you land.
 - Combos: flips, spins and tricks add up, times how many different ones there are. Land clean to keep it, jump again soon or slide to go on with it, and crash to lose it.
 - A flip goes round quicker once the nose is past a steep slope, so more jumps have room for one.

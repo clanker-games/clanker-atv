@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use atv::crash::is_part;
 use atv::tricks::{BIG_TRICK, TRICK};
-use atv::{LEAN_BACK, LEAN_FORWARD, SEATS, Start, Tuning, World};
+use atv::{Event, LEAN_BACK, LEAN_FORWARD, MAP, Map, SEATS, Start, Tuning, World};
 use engine::prelude::*;
 use net::{DirectRelay, PacketHub, Rollback, RollbackLink};
 
@@ -47,6 +47,17 @@ fn reckless(seat: u32, frame: u64) -> Input {
         0..15 => input.holding(TRICK),
         30..50 => input.holding(BIG_TRICK),
         _ => input,
+    }
+}
+
+/// The same with every seat that picks the other map every two seconds, all but at once.
+fn restless(seat: u32, frame: u64) -> Input {
+    match (frame + u64::from(seat) * 3) % 120 {
+        60..64 => Input::NONE.holding(MAP),
+        70..74 => Input { a: true, ..Input::NONE },
+        // Nothing between, or a turn of the handlebars picks another.
+        64..76 => Input::NONE,
+        _ => Input { start: false, ..held(seat, frame) },
     }
 }
 
@@ -186,6 +197,23 @@ fn six_players_who_guess_wrong_end_on_one_world() {
 fn six_players_who_crash_end_on_one_world() {
     let (_, down) = played_by(6, 420, all_falling(), reckless);
     assert!(down > 72, "a rider is down in only {down} frames");
+}
+
+#[test]
+fn players_who_go_from_map_to_map_end_on_one_world() {
+    let world = World::new(1, Tuning { start: Start::Bmx, ..Tuning::default() });
+    let (clients, _) = played_by(3, 420, world.clone(), restless);
+    let mut straight = world;
+    let mut went = Vec::new();
+    for inputs in &clients[0].settled {
+        let mut events = Vec::new();
+        straight.step_players(inputs, &mut events);
+        went.extend(events.into_iter().filter_map(|event| match event {
+            Event::Travelled { map } => Some(map),
+            _ => None,
+        }));
+    }
+    assert_eq!(went, [Map::Basin, Map::Bmx, Map::Basin]);
 }
 
 #[test]

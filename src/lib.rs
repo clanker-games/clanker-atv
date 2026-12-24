@@ -10,13 +10,14 @@ use physics::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use challenges::Challenges;
-use course::COURSE;
 use crash::Rider;
 use ride::{Handling, Kind, Ride};
 pub use seat::{SEATS, Seat};
-pub use start::{Map, Start};
+pub use start::Start;
+pub use travel::{Map, Travel};
 
 pub mod basin;
+pub mod bmx;
 pub mod challenges;
 pub mod course;
 pub mod crash;
@@ -24,6 +25,7 @@ pub mod garage;
 pub mod ride;
 pub mod seat;
 pub mod start;
+pub mod travel;
 pub mod tricks;
 
 /// The canvas, in pixels.
@@ -67,6 +69,8 @@ const BAR: HintBar = HintBar {
 /// The rider's weight forward and back, on the ground and in the air.
 pub const LEAN_FORWARD: Act = Act::of(World::ACTIONS, "lean_forward");
 pub const LEAN_BACK: Act = Act::of(World::ACTIONS, "lean_back");
+/// Opens the picker of maps, `travel.rs`.
+pub const MAP: Act = Act::of(World::ACTIONS, "map");
 
 /// The numbers a person tunes while watching.
 ///
@@ -155,6 +159,8 @@ pub enum Event {
     Banked { vehicle: u32, points: u32, tricks: u32, best: bool },
     /// It crashed out of one.
     Lost { vehicle: u32, points: u32 },
+    /// Everyone went to another map.
+    Travelled { map: Map },
 }
 
 /// The whole state of the game.
@@ -162,7 +168,7 @@ pub enum Event {
 pub struct World {
     pub rng: Rng,
     pub tuning: Tuning,
-    /// Where it started, which says the land it is on.
+    /// Where the players start, which says the land they are on.
     pub start: Start,
     pub physics: Physics3,
     /// Each seat's player, [`SEATS`] of them, and `None` where no one plays. The
@@ -172,15 +178,13 @@ pub struct World {
     pub prev_inputs: Vec<Input>,
     /// What each seat has found and done in the basin.
     pub challenges: Challenges,
+    /// Each seat's picker of maps.
+    pub travel: Travel,
 }
 
 /// How high the ground is at a place of a land, and `None` off it.
 fn ground(map: Map, at: Vec2) -> Option<f32> {
-    let course = Rect::new(-40.0, -40.0, COURSE.x + 80.0, COURSE.y + 80.0);
-    match map {
-        Map::Course => course.contains(at).then_some(0.0),
-        Map::Basin => basin::land().height_at(at.x, at.y),
-    }
+    map.ground(at)
 }
 
 impl World {
@@ -233,12 +237,14 @@ impl Game for World {
     /// Every file in `assets/`, listed beside the vehicles that use them.
     const ASSETS: &'static [AssetFile<'static>] = garage::ASSETS;
 
-    /// The rider's lean, which the right stick is too.
+    /// The rider's lean, which the right stick is too, and the picker of maps, which
+    /// the menu has as well.
     const ACTIONS: &'static [Action] = &[
         Action::new("lean_forward", "Lean forward").key(Bind::E).pad(Bind::PadRB),
         Action::new("lean_back", "Lean back").key(Bind::Q).pad(Bind::PadLB),
         Action::new("trick", "Trick").key(Bind::F).key(Bind::J).pad(Bind::PadWest),
         Action::new("big_trick", "Big trick").key(Bind::C).key(Bind::K).pad(Bind::PadNorth),
+        Action::new("map", "Pick a map").key(Bind::M).pad(Bind::PadRightStick).menu(),
     ];
     const AIM: bool = true;
 
@@ -247,14 +253,7 @@ impl Game for World {
     type Frame = DrawList;
 
     fn new(seed: u64, tuning: Tuning) -> Self {
-        let units = garage::METER;
-        let mut physics = Physics3::new(units, vec3(0.0, 0.0, -tuning.gravity));
-        match tuning.start.map() {
-            Map::Course => course::build(&mut physics),
-            Map::Basin => basin::build(&mut physics),
-        }
-        // One step, so the first frame's rays see the course.
-        physics.step();
+        let mut physics = tuning.start.map().physics(tuning.gravity);
         let seats = seat::all(&mut physics, &tuning);
         World {
             rng: Rng::new(seed),
@@ -264,6 +263,7 @@ impl Game for World {
             seats,
             prev_inputs: vec![Input::NONE; SEATS],
             challenges: Challenges::new(),
+            travel: Travel::new(),
         }
     }
 
@@ -280,6 +280,7 @@ impl Game for World {
     fn step_players(&mut self, inputs: &[Input], events: &mut Vec<Event>) {
         let inputs: [Input; SEATS] =
             std::array::from_fn(|seat| inputs.get(seat).copied().unwrap_or(Input::AWAY));
+        let inputs = self.pick_maps(&inputs, events);
         self.comings_and_goings(&inputs, events);
         for (seat, input) in inputs.iter().enumerate() {
             self.press(seat, input, events);
@@ -323,6 +324,7 @@ impl Game for World {
         match self.start.map() {
             Map::Course => course::draw(d, camera.from),
             Map::Basin => basin::draw(d, camera.from, self.challenges.clock),
+            Map::Bmx => bmx::draw(d),
         }
         for (other, player, body) in self.riding() {
             let stance = garage::Stance {
@@ -347,6 +349,7 @@ impl Game for World {
         self.draw_speed(seat, d);
         self.draw_challenges_hud(seat, &camera, d);
         self.draw_tricks(seat, d);
+        self.draw_travel(seat, d);
         BAR.draw(&self.hints(seat), d);
     }
 
@@ -366,11 +369,14 @@ impl Game for World {
         if self.seats.len() != SEATS || self.prev_inputs.len() != SEATS {
             return Err(format!("{} seats and {} inputs, not {SEATS}", self.seats.len(), self.prev_inputs.len()));
         }
-        self.challenges.check()?;
+        self.challenges.check(self.start.map())?;
         self.tuning.tricks.check()?;
         for (seat, player) in self.seats.iter().enumerate() {
             let tricks = player.as_ref().map_or(Ok(()), |player| player.tricks.check());
             tricks.map_err(|wrong| format!("seat {seat}: {wrong}"))?;
+        }
+        if self.travel.seats.len() != SEATS {
+            return Err(format!("the pickers of {} seats, not {SEATS}", self.travel.seats.len()));
         }
         for seat in 0..SEATS {
             let (played, there) = (self.seat(seat).is_some(), self.physics.body(seat as u32).is_some());
@@ -433,6 +439,10 @@ impl Game for World {
                 goals.reach("a_can", self.challenges.seats.iter().any(|seat| seat.cans != 0));
                 goals.reach("on_a_run", self.challenges.seats.iter().any(|seat| seat.under.is_some()));
             }
+            Map::Bmx => {
+                goals.reach("on_the_bmx_track", true);
+                goals.reach("off_the_start_hill", pos.x > 600.0 && pos.z < 40.0);
+            }
         }
         goals.reach("thrown", self.riding().any(|(_, player, _)| player.rider != Rider::On));
         goals.reach("a_trick", player.tricks.posing.now.is_some());
@@ -460,6 +470,9 @@ impl Game for World {
 impl World {
     fn hints(&self, seat: usize) -> Vec<Hint> {
         let mut hints = Vec::new();
+        if let Some(hints) = self.map_hints(seat) {
+            return BAR.fit(hints);
+        }
         let Some(player) = self.seat(seat) else {
             return hints;
         };
@@ -491,6 +504,8 @@ impl World {
             hints.push(Hint::key("{lean_forward}", "forward"));
         }
         if self.next_kind(seat).is_some() {
+            // Before what the bar leaves out when it is full.
+            hints.insert(hints.len().min(3), Hint::key("{map}", "map"));
             hints.push(Hint::key(buttons::START, "next vehicle"));
         }
         BAR.fit(hints)

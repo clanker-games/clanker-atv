@@ -1,20 +1,13 @@
-//! Where a run starts, and so which land it is on: the basin the game is
-//! played in, or the test course.
+//! Where a run starts, and so which land it is on: the basin or the BMX track,
+//! which the game is played on, or the test course.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::{basin, course};
-
-/// The lands there are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Map {
-    Course,
-    Basin,
-}
+use crate::travel::Map;
+use crate::{basin, bmx, course};
 
 /// Where the first seat starts, and the others by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +28,7 @@ pub enum Start {
     Dunes,
     Climb,
     Camel,
+    Bmx,
 }
 
 impl Start {
@@ -56,7 +50,11 @@ impl Start {
     ];
 
     pub fn map(self) -> Map {
-        if Start::COURSE.contains(&self) { Map::Course } else { Map::Basin }
+        match self {
+            Start::Bmx => Map::Bmx,
+            _ if Start::COURSE.contains(&self) => Map::Course,
+            _ => Map::Basin,
+        }
     }
 
     /// The ground it starts on and how it is turned there.
@@ -66,6 +64,7 @@ impl Start {
             Start::Bumps => return (vec3(200.0, 1600.0, 0.0), Turn3::NONE),
             Start::Jump => return (vec3(200.0, 1900.0, 0.0), Turn3::NONE),
             Start::Slope => return course::on_the_slope(),
+            Start::Bmx => return bmx::on_the_hill(0),
             // On the hill, by the way down to the east, clear of the tower for all.
             Start::Middle => (2590.0, 2400.0, 0.0),
             // In line with the big jump, and with the loop. The bike rocks as it lands
@@ -97,8 +96,10 @@ impl Start {
         if seat == 0 {
             return (from, turn);
         }
-        if self.map() == Map::Course {
-            return (vec3(200.0, 40.0 * seat as f32, 0.0), Turn3::NONE);
+        match self.map() {
+            Map::Course => return (vec3(200.0, 40.0 * seat as f32, 0.0), Turn3::NONE),
+            Map::Bmx => return bmx::in_the_pits(seat),
+            Map::Basin => {}
         }
         let ahead = turn.apply(vec3(1.0, 0.0, 0.0)).ground();
         let (back, across) = match seat {
@@ -107,5 +108,14 @@ impl Start {
         };
         let at = from.ground() - ahead * back + vec2(-ahead.y, ahead.x) * across;
         (at.at_height(basin::ground(at)), turn)
+    }
+
+    /// Where a seat starts among those who come here together, `riders` who ride before
+    /// it: on the BMX track they line up at the gate.
+    pub fn slot_among(self, seat: usize, riders: Option<usize>) -> (Vec3, Turn3) {
+        match (self.map(), riders) {
+            (Map::Bmx, Some(riders)) => bmx::on_the_hill(riders),
+            _ => self.slot(seat),
+        }
     }
 }

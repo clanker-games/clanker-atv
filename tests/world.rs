@@ -92,7 +92,7 @@ fn on_the_gpu(tuning: Tuning, script: &str) {
 
 #[test]
 fn every_frame_with_a_scene_is_drawn_on_the_gpu() {
-    for start in Start::COURSE.into_iter().chain(Start::BASIN) {
+    for start in Start::COURSE.into_iter().chain(Start::BASIN).chain([Start::Bmx]) {
         let tuning = Tuning { start, ..Tuning::default() };
         on_the_gpu(tuning, "up:90 start up+left:60 b:30");
     }

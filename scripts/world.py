@@ -259,6 +259,62 @@ def barrier():
     return s
 
 
+# ---- The BMX track ----------------------------------------------------------
+
+def fence(name, banner, stripe):
+    s = Solid(name, "Eight meters of the fence round the BMX track, along x: mesh between posts over a board, 4.4 meters high.")
+    for x in (-39, -13, 13, 39):
+        s.tube((x, 0, -3), (x, 0, 44), 0.9, STEEL, 4)
+    for z in (22, 33, 43.4):
+        s.tube((-40, 0, z), (40, 0, z), 0.5, STEEL, 4)
+    for i in range(5):
+        x = -40 + i * 16
+        low, high = (17, 43) if i % 2 else (43, 17)
+        s.tube((x, 0, low), (x + 16, 0, high), 0.3, DARK, 3)
+    s.box((-40, -0.7, 0.5), (40, 0.7, 17), banner)
+    for side in (-1, 1):
+        for x in (-34, -14, 6, 26):
+            s.prism([(x, side * 0.7, 3), (x + 5, side * 0.7, 3), (x + 11, side * 0.7, 14.5), (x + 6, side * 0.7, 14.5)], (0, side * 0.3, 0), stripe)
+    return s
+
+
+def turn_board():
+    s = Solid("turn_board", "A board for the outside of a banked turn, 4.4 meters long, with chevrons that point along x.")
+    s.box((-22, -1, -16), (22, 1, 13), "2", 0.999)
+    for side in (-1, 1):
+        for x in (-19, -6, 7):
+            for (z0, z1) in ((-1, 5.5), (12, 5.5)):
+                s.prism([(x, side, z0), (x + 6, side, z0), (x + 12, side, z1), (x + 6, side, z1)], (0, side * 0.35, 0), YELLOW)
+    return s
+
+
+def bleachers():
+    s = Solid("bleachers", "A stand of five rows of seats under a roof, 14 meters wide, looking toward +x.")
+    for i in range(5):
+        x, z = 24 - i * 10, 4 + i * 7
+        s.box((x - 10, -70, z - 1.6), (x, 70, z), "8")
+        s.box((x - 5, -69, z), (x - 1, 69, z + 3), (BLUE, "r", BLUE, "r", BLUE)[i])
+    for y in (-66, -22, 22, 66):
+        s.tube((23, y, -3), (23, y, 3), 1, STEEL, 4)
+        s.tube((-24, y, -3), (-24, y, 66), 1.3, STEEL, 4)
+        s.tube((-24, y, 64), (22, y, 70), 1, DARK, 4)
+    s.prism([(-30, -74, 65), (28, -74, 72.5), (28, 74, 72.5), (-30, 74, 65)], (0, 0, 1.6), CREAM)
+    s.box((-27, -70, -2), (-25.5, 70, 34), "6")
+    return s
+
+
+def floodlight():
+    s = Solid("floodlight", "A mast of 17 meters with six lamps that look toward +x.")
+    s.box((-7, -7, -3), (7, 7, 4), CONCRETE)
+    s.tube((0, 0, 0), (0, 0, 165), 2.4, STEEL, 6, 1.5)
+    for z in (150, 164):
+        s.tube((0, -20, z), (0, 20, z), 1, DARK, 4)
+        for y in (-15, 0, 15):
+            s.box((0.5, y - 5.8, z - 6), (5.2, y + 5.8, z + 4), "3")
+            s.box((5.2, y - 4.8, z - 5), (5.7, y + 4.8, z + 3), "W")
+    return s
+
+
 # ---- Landmarks --------------------------------------------------------------
 
 def rough(k, seed):
@@ -699,6 +755,7 @@ def tumbleweed():
 def main():
     write("stunts.mesh", "What stunts are done on", [
         big_ramp(), landing(), tabletop(), roller(), berm(), quarter_pipe(), loop(), hoop(), culvert(), container(), gate(), start_gate(), checkpoint(), fuel_can(), barrier(),
+        fence("fence_a", BLUE, CREAM), fence("fence_b", "r", YELLOW), turn_board(), bleachers(), floodlight(),
     ], "world.py")
     write("places.mesh", "Landmarks, places and plants", [
         rock_arch(), hoodoo(), ribs(), skull(), dinosaur(), radio_tower(),
