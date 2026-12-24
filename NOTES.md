@@ -11,6 +11,14 @@ v0.3, dated today, and commits nothing. -->
 
 ## Gameplay
 
+## Interface
+
+## Fixes
+
+# v0.2 · 2026-12-24
+
+## Gameplay
+
 - Land too hard, on the nose, on the side or on the back, and the rider of the quad or the bike is thrown off and tumbles. They get back on after a moment, or sooner with X, or B on a gamepad.
 - Lean forward with E and back with Q, or with the right stick, or RB and LB, of a gamepad. In the air the nose turns for as long as the rider leans and stays where they let go: match the slope to land clean, or go all the way round.
 - Up and down pressed in the air lean too. Up held since the ground is still the gas.
@@ -26,8 +34,6 @@ v0.3, dated today, and commits nothing. -->
 ## Interface
 
 - On a run the clock and the next checkpoint show, and an arrow points the way when it is behind you.
-
-## Fixes
 
 # v0.1 · 2026-12-23
 
