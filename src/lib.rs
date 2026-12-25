@@ -22,6 +22,7 @@ pub mod challenges;
 pub mod course;
 pub mod crash;
 pub mod garage;
+pub mod motor;
 pub mod ride;
 pub mod seat;
 pub mod start;
@@ -351,6 +352,26 @@ impl Game for World {
         self.draw_tricks(seat, d);
         self.draw_travel(seat, d);
         BAR.draw(&self.hints(seat), d);
+    }
+
+    const HEARING: f32 = motor::HEARING;
+
+    /// From whom the seat's camera follows, by the way it looks.
+    fn listener(&self, seat: u32) -> Option<Listener> {
+        let camera = self.camera_of(seat as usize);
+        Some(camera.listener(self.followed(seat as usize).unwrap_or(camera.at)))
+    }
+
+    /// Every vehicle's engine: the seat's own first, in the middle, and the others
+    /// where they are. The engine tells two voices of one sound apart by their
+    /// order, so one's own goes on whoever comes, goes or changes vehicle.
+    fn voices(&self, seat: u32, voices: &mut Voices) {
+        if let Some(own) = self.seat(seat as usize) {
+            own.motor.sounds(own.ride.kind, None, voices);
+        }
+        for (_, player, body) in self.riding().filter(|(other, _, _)| *other != seat as usize) {
+            player.motor.sounds(player.ride.kind, Some(body.pos), voices);
+        }
     }
 
     fn set_tuning(&mut self, tuning: Tuning) {

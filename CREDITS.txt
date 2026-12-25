@@ -1,0 +1,15 @@
+# Credits
+
+Sounds of this game that are other people's recordings, each cut from the
+original, made to go round and converted to one channel. The game's own code,
+art and sounds are not listed here.
+
+assets/engine_quad_low.wav: "Quad motorcycle driving in the forest - starts - turns off" by felix.blume, CC0, 1.79 s from 122.9 s. https://freesound.org/people/felix.blume/sounds/414164/
+assets/engine_quad_mid.wav: the same recording, 2.25 s from 89.3 s.
+assets/engine_quad_high.wav: the same recording, 1.69 s from 52.5 s.
+assets/engine_bike_low.wav: "motorcycle dirt bike motocross start idle, rev, stop, kick start, false start, drive off pull away pull up stop.wav" by kyles, CC0, 2.47 s from 43.1 s. https://freesound.org/people/kyles/sounds/450034/
+assets/engine_bike_mid.wav: "motorcycle dirt bike motocross onboard riding exhaust perspective.wav" by kyles, CC0, 1.65 s from 176.45 s. https://freesound.org/people/kyles/sounds/450028/
+assets/engine_bike_high.wav: the same recording, 2.40 s from 93.3 s.
+assets/engine_buggy.wav: "WWS Volkswagen Beetle - engine" by Work With Sounds / Technical Museum of Slovenia, recorded by Dusan Oblak, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, cut, made to go round and converted: 1.71 s from 48.55 s. https://commons.wikimedia.org/wiki/File:WWS_VolkswagenBeetle8211engine.ogg
+assets/engine_truck_low.wav: "Rough Idle-V-8HotRod-Startup-Idle-and Burnout-editedDR082.wav" by Ears68, CC0, 1.80 s from 10.95 s. https://freesound.org/people/Ears68/sounds/213976/
+assets/engine_truck_high.wav: the same recording, 1.94 s from 37.65 s.

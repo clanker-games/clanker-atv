@@ -12,6 +12,7 @@ use physics::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::crash::{self, Rider};
+use crate::motor::{self, Motor};
 use crate::ride::{self, Controls, Kind, Ride};
 use crate::tricks::{BIG_TRICK, TRICK, Tricks};
 use crate::{CANVAS_SIZE, Event, HUD_INK, LEAN_BACK, LEAN_FORWARD, Tuning, World, garage};
@@ -70,6 +71,8 @@ pub struct Seat {
     pub swing: f32,
     /// The height their camera follows, which smooths the bumps out.
     pub view_z: f32,
+    /// Their vehicle's engine, for the ear alone.
+    pub motor: Motor,
 }
 
 impl Seat {
@@ -87,6 +90,7 @@ impl Seat {
             view: turn.heading(),
             swing: 0.0,
             view_z: ground.z + kind.vehicle().stands(),
+            motor: Motor::default(),
         }
     }
 
@@ -287,6 +291,7 @@ impl World {
         self.physics.remove(vehicle);
         let handling = self.tuning.handling(kind);
         player.ride = Ride::new(kind, &mut self.physics, vehicle, ground, body.turn, handling);
+        player.motor = Motor::default();
         events.push(Event::Swapped { vehicle, kind });
     }
 
@@ -312,6 +317,21 @@ impl World {
             }
             if player.ride.righting > was {
                 events.push(Event::Righted { vehicle });
+            }
+            if let Some(body) = self.physics.body(vehicle) {
+                let along = body.vel.dot(body.turn.apply(vec3(1.0, 0.0, 0.0)));
+                // A hop over a bump is not a jump.
+                let grounded = player.ride.air <= HOP;
+                // Backward it is driven too, but the brake is no gas, nor is
+                // leaning back in the air.
+                let backs = controls.throttle < 0.0 && along < 0.0 && grounded;
+                player.motor.step(&motor::Drive {
+                    running: player.ridden,
+                    gas: controls.throttle > 0.0 || backs,
+                    speed: along / if along < 0.0 { handling.reverse_speed } else { handling.top_speed },
+                    grounded,
+                    locked: controls.slide,
+                });
             }
         }
     }

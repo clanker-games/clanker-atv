@@ -75,6 +75,42 @@ pub const ASSETS: &[AssetFile<'static>] = &[
         name: "baked.txt",
         bytes: include_bytes!("../assets/baked.txt"),
     },
+    AssetFile {
+        name: "engine_quad_low.wav",
+        bytes: include_bytes!("../assets/engine_quad_low.wav"),
+    },
+    AssetFile {
+        name: "engine_quad_mid.wav",
+        bytes: include_bytes!("../assets/engine_quad_mid.wav"),
+    },
+    AssetFile {
+        name: "engine_quad_high.wav",
+        bytes: include_bytes!("../assets/engine_quad_high.wav"),
+    },
+    AssetFile {
+        name: "engine_bike_low.wav",
+        bytes: include_bytes!("../assets/engine_bike_low.wav"),
+    },
+    AssetFile {
+        name: "engine_bike_mid.wav",
+        bytes: include_bytes!("../assets/engine_bike_mid.wav"),
+    },
+    AssetFile {
+        name: "engine_bike_high.wav",
+        bytes: include_bytes!("../assets/engine_bike_high.wav"),
+    },
+    AssetFile {
+        name: "engine_buggy.wav",
+        bytes: include_bytes!("../assets/engine_buggy.wav"),
+    },
+    AssetFile {
+        name: "engine_truck_low.wav",
+        bytes: include_bytes!("../assets/engine_truck_low.wav"),
+    },
+    AssetFile {
+        name: "engine_truck_high.wav",
+        bytes: include_bytes!("../assets/engine_truck_high.wav"),
+    },
 ];
 
 /// One wheel, as it hangs with the vehicle standing at rest on flat ground.

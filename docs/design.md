@@ -32,6 +32,8 @@ What the owner has said is under "Decided". All else is a suggestion until the o
 
 - Choices of the BMX track for the owner to rule on: its size and its order of jumps; the grass and the dark banks; that a map is picked with M or in the menu while playing, and that a match goes when more than half of its riders want to; and that there is no race with a start for all, only each player's own laps.
 
+- Choices of the engines' sound for the owner to rule on: how loud one's own is beside the others'; that another's is heard from 120 meters; that a parked vehicle no one has sat on is silent; and four gears for every kind.
+
 ## Units
 
 - Ten units are a meter. x is right and y is down seen from above, z is up. A vehicle faces +x.
@@ -47,4 +49,5 @@ What the owner has said is under "Decided". All else is a suggestion until the o
 - The basin's second pass (2026-12-23), after the owner found it flat plains with little to do: in `src/basin/hills.rs` jumps, humps, a bowl, a snake of a ridge, a great hill, dunes and a banked dirt track, in every stretch that was empty; in `src/basin/cover.rs` cacti, trees and boulders; and the pumpjacks rock. The stunt park's run, the town and the wreck keep level ground.
 - Things to do there, in `src/challenges.rs`: six timed runs with medals, eight named jumps and 28 cans, each player's own. None gives anything in tag, and the hills and the ridge are to be chased over.
 - The models of the world. The quad goes round the loop from 170 units a second and the buggy from 150 to 210. The truck bottoms out in it, and the bike falls, since `src/ride.rs` balances it from the ground and not from the wall it is on. `berm` has not been driven.
+- Engines, in `src/motor.rs` (2026-12-24), the first sound of the game: recordings of a quad, a motocross bike, a Beetle and a V8 hot rod, cut to go round. The owner heard 21 cuts and called bad the other quad driving, two of the bike's, and the truck's idle and roar bent to meet each other, though each alone was good. So the truck's gears hold it in the roar, and it passes between the two in a quarter of a second as it pulls away and as it stops. The buggy is the weakest: one Beetle at idle, bent up.
 - The BMX track, in `src/bmx.rs` (2026-12-23): 152 by 101 meters inside a fence, a fifteenth of the basin's ground. One closed lap of 550 meters: down a start hill of four and a half meters, a double and a table, a bank, rollers and a step up, a bank the other way, a triple and two tables, a bank, seven whoops and the big table, and back up. It is laps against the clock, `BMX LAP` in `src/challenges.rs`. `src/travel.rs` is how players pick a map and go there together.

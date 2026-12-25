@@ -11,6 +11,9 @@ v0.3, dated today, and commits nothing. -->
 
 ## Gameplay
 
+- Engines: every vehicle has its own, which climbs through its gears, races when you leave the ground with the gas on, and is heard from where the others are.
+- The quad turns a little tighter once it is moving.
+
 ## Interface
 
 ## Fixes
