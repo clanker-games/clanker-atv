@@ -13,6 +13,12 @@ v0.3, dated today, and commits nothing. -->
 
 ## Interface
 
+## Fixes
+
+# v0.4 · 2026-12-25
+
+## Interface
+
 - The game is called ATV now, and no longer Clanker ATV.
 
 ## Fixes
