@@ -4,13 +4,12 @@
 //! Places here are from the chassis's origin until [`Frame`] puts them in the
 //! scene. The solids are those of `scripts/models.py`.
 
-use crate::ride::cross;
-
+use super::body::{LIMBS, Limb, frame_of, held};
 use super::poses::{self, Posing, Posture};
 use super::{BIKE, BUGGY, QUAD, TRUCK, Vehicle, WheelPose};
+use engine::people::Pose;
 use engine::prelude::*;
 use engine::trig;
-use serde::{Deserialize, Serialize};
 
 /// The players' paints, by their number.
 pub const PAINTS: [&str; 6] = ["red", "blue", "yellow", "green", "violet", "cyan"];
@@ -36,30 +35,6 @@ const BUGGY_PAINT: [&str; 6] = painted!("buggy_");
 const TRUCK_PAINT: [&str; 6] = painted!("truck_");
 const RIDER: [&str; 6] = painted!("rider_");
 const HELMET: [&str; 6] = painted!("helmet_");
-
-/// The lengths of a rider's limbs, those of `LIMBS` in `scripts/models.py`.
-const THIGH: f32 = 4.3;
-const SHIN: f32 = 4.4;
-const UPPER: f32 = 3.0;
-const FORE: f32 = 2.9;
-
-/// A part of a rider as it is drawn: which, where its solid's origin is and how
-/// it is turned. A trunk and a helmet stand up along z from there, and a limb
-/// goes along x.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Limb {
-    pub at: Vec3,
-    pub turn: Turn3,
-}
-
-/// How many parts a rider has: a trunk and a helmet, then of the left side and
-/// of the right an upper arm, a forearm, a thigh and a shin.
-pub const LIMBS: usize = 10;
-/// Where each side's four begin in them.
-pub const SIDES: [usize; 2] = [2, 6];
-/// The length of each part, from its origin to where the next one hangs. A
-/// helmet's is to its top.
-pub const LENGTHS: [f32; LIMBS] = [5.1, 2.9, UPPER, FORE, THIGH, SHIN, UPPER, FORE, THIGH, SHIN];
 
 /// The head of the bike's fork, and from it the front hub at rest.
 const BIKE_HEAD: Vec3 = vec3(4.6, 0.0, 3.6);
@@ -128,8 +103,8 @@ pub fn draw_vehicle(d: &mut DrawList, vehicle: &Vehicle, paint: usize, stance: &
     let steer = steer_of(vehicle, stance.wheels);
     // A truck's glass is dark, so its driver is not drawn.
     if stance.ridden && vehicle.name != TRUCK.name {
-        let sits = posed(vehicle, stance.lean, stance.wheels, &stance.posing);
-        draw_rider(d, paint, &placed(&sits, stance.pos, stance.turn), "vehicle", id);
+        let sits = pose(vehicle, stance.lean, stance.wheels, &stance.posing);
+        draw_rider(d, paint, &held(&sits, &frame_of(stance.pos, stance.turn)), "vehicle", id);
     }
     match vehicle.name {
         name if name == QUAD.name => quad(d, frame, paint, stance, steer),
@@ -293,22 +268,22 @@ struct Seat {
     elbow: f32,
 }
 
-/// The parts of a rider who sits on `vehicle`, from its chassis's origin, with
-/// their hands on its bars and their feet on its pegs. One in a truck, who is
-/// not drawn, sits as in the buggy.
-pub fn seated(vehicle: &Vehicle, lean: Vec2, wheels: &[WheelPose]) -> [Limb; LIMBS] {
-    posed(vehicle, lean, wheels, &Posing::default())
+/// How a rider sits on `vehicle`, seen from its chassis, with their hands on its
+/// bars and their feet on its pegs, or who is out in a trick, some or all of the
+/// way. One in a truck, who is not drawn, sits as in the buggy.
+pub fn pose(vehicle: &Vehicle, lean: Vec2, wheels: &[WheelPose], posing: &Posing) -> Pose {
+    let grips = grips(vehicle, wheels);
+    poses::posture(sits(vehicle, lean, grips), grips, posing).pose()
 }
 
-/// The same for one who is out in a trick, some or all of the way.
+/// The parts of a rider so, from the chassis's origin.
 pub fn posed(
     vehicle: &Vehicle,
     lean: Vec2,
     wheels: &[WheelPose],
     posing: &Posing,
 ) -> [Limb; LIMBS] {
-    let grips = grips(vehicle, wheels);
-    poses::posture(sits(vehicle, lean, grips), grips, posing).limbs()
+    held(&pose(vehicle, lean, wheels, posing), &frame_of(Vec3::ZERO, Turn3::NONE))
 }
 
 /// Where the hands go on a vehicle's bars or its wheel, the left and the right,
@@ -386,44 +361,6 @@ fn sit(seat: &Seat, hands: [Vec3; 2], feet: [Vec3; 2]) -> Posture {
     let turned = sits.bend().inverse();
     sits.knees = [-1.0, 1.0].map(|side| turned.apply(vec3(1.0, side * 0.35, 0.5)));
     sits
-}
-
-/// Two parts of a limb from one place to another, its joint toward `out`.
-pub(super) fn bent(ends: [Vec3; 2], lengths: [f32; 2], out: Vec3) -> [Limb; 2] {
-    let [from, to] = ends;
-    let [a, b] = lengths;
-    let reach = to - from;
-    let far = reach.length().clamp(0.1, (a + b) * 0.999);
-    let way = reach * (1.0 / reach.length().max(0.1));
-    let along_way = (a * a - b * b + far * far) / (2.0 * far);
-    let off = (a * a - along_way * along_way).max(0.0).sqrt();
-    let square = out - way * out.dot(way);
-    let joint = from + way * along_way + square * (off / square.length().max(1e-3));
-    [
-        Limb { at: from, turn: along(joint - from) },
-        Limb { at: joint, turn: along(to - joint) },
-    ]
-}
-
-/// A part of a limb turned about its own length until it bends about `across`,
-/// its top the way the joint goes.
-pub(super) fn sided(limb: Limb, across: Vec3) -> Limb {
-    let way = cross(across, limb.turn.apply(vec3(1.0, 0.0, 0.0)));
-    let (y, z) = (limb.turn.apply(vec3(0.0, 1.0, 0.0)), limb.turn.apply(vec3(0.0, 0.0, 1.0)));
-    let (up, aside) = (way.dot(z), -way.dot(y));
-    if up.abs() + aside.abs() < 1e-3 {
-        return limb;
-    }
-    let about = Turn3::about(vec3(1.0, 0.0, 0.0), trig::atan2(aside, up));
-    Limb { turn: limb.turn * about, ..limb }
-}
-
-/// Parts given from an origin, in the scene.
-pub fn placed(limbs: &[Limb; LIMBS], pos: Vec3, turn: Turn3) -> [Limb; LIMBS] {
-    limbs.map(|limb| Limb {
-        at: pos + turn.apply(limb.at),
-        turn: turn * limb.turn,
-    })
 }
 
 /// Draws a rider in the paint of their vehicle, wherever their parts are, each

@@ -2,7 +2,7 @@
 //! they tumble on the land and get back on, and how the lean turns the nose.
 
 use atv::crash::{Rider, fallen, is_part, part, ray_past_riders};
-use atv::garage::{LENGTHS, LIMBS, SIDES};
+use atv::garage::{LENGTHS, LIMBS, Limb, SIDES, frame_of, held, pose};
 use atv::ride::{Controls, Kind, Landing, Ride};
 use atv::{Event, LEAN_BACK, LEAN_FORWARD, SEATS, Start, Tuning, World};
 use engine::parts::check_gpu;
@@ -150,6 +150,63 @@ fn a_thrown_rider_tumbles_on_the_ground_and_gets_back_on() {
             let events = steps(&mut world, gas(), 90);
             assert!((world.body().pos - from).length() > 40.0, "the {kind:?} is stuck");
             assert_eq!(thrown(&events), 0, "{events:?}");
+        }
+    }
+}
+
+/// The parts of the first seat's rider as they are drawn, on their vehicle or off it.
+fn drawn(world: &World) -> [Limb; LIMBS] {
+    world.off_it(0).unwrap_or_else(|| {
+        let (seat, body) = (world.seat(0).unwrap(), world.body());
+        let ride = &seat.ride;
+        let sits = pose(ride.vehicle(), ride.lean, &ride.poses(), &seat.tricks.posing);
+        held(&sits, &frame_of(body.pos, body.turn))
+    })
+}
+
+#[test]
+fn one_who_gets_back_on_gets_up_whole_and_comes_to_the_seat_with_no_jump() {
+    for kind in OPEN {
+        for (pitch, roll, vel) in [
+            (1.2, 0.0, vec3(120.0, 0.0, -60.0)),
+            (0.0, 1.5, vec3(120.0, 0.0, -60.0)),
+            (0.0, 3.1, vec3(20.0, 0.0, -60.0)),
+            (0.9, 0.0, vec3(330.0, 0.0, -80.0)),
+        ] {
+            let mut world = dropped(kind, 24.0, pitch, roll, vel);
+            let (mut was, mut on, mut stood) = (None::<[Limb; LIMBS]>, 0, 0);
+            for step in 0..500 {
+                steps(&mut world, Input::NONE, 1);
+                let rider = &world.seat(0).unwrap().rider;
+                let back = matches!(rider, Rider::Mounting { .. });
+                if !back && on == 0 {
+                    was = matches!(rider, Rider::Down { .. }).then(|| drawn(&world));
+                    continue;
+                }
+                on += u32::from(back);
+                let limbs = drawn(&world);
+                let said = format!("the {kind:?} {pitch} {roll}, step {step}");
+                for from in SIDES {
+                    for (upper, lower) in [(from, from + 1), (from + 2, from + 3)] {
+                        let end = limbs[upper].at + limbs[upper].turn.apply(vec3(LENGTHS[upper], 0.0, 0.0));
+                        let gap = (end - limbs[lower].at).length();
+                        assert!(gap < 0.01, "{said}: they are apart by {gap}");
+                    }
+                }
+                // Up off the ground: on their knees or their feet, or sat up on the way.
+                let up = limbs[0].turn.apply(vec3(0.0, 0.0, 1.0)).z;
+                stood += u32::from(up > 0.4 && limbs[0].at.z < 9.0 && limbs[1].at.z > 4.0);
+                let low = limbs.iter().map(|limb| limb.at.z).fold(f32::INFINITY, f32::min);
+                assert!(!back || low > -3.0, "{said}: a part is {low} in the ground");
+                let was = was.replace(limbs).expect("they were down");
+                let moved = (limbs[0].at - was[0].at).length();
+                assert!(moved < 9.0, "{said}: they jump by {moved}");
+                if !back {
+                    break;
+                }
+            }
+            assert!(on > 27, "the {kind:?} {pitch} {roll}: back in {on} steps");
+            assert!(stood > 4, "the {kind:?} {pitch} {roll}: they get up in {stood} steps");
         }
     }
 }
@@ -349,8 +406,9 @@ fn a_ray_goes_past_a_rider_who_is_down_to_what_is_behind() {
     let hit = world.physics.ray(from, to, Some(0)).unwrap();
     assert!(is_part(hit.body), "{hit:?}");
     let hit = ray_past_riders(&world.physics, from, to, Some(0)).unwrap();
-    assert!(!is_part(hit.body) && hit.at.z.abs() < 0.01, "{hit:?}");
-    assert!((hit.distance - from.z).abs() < 0.01, "{hit:?}");
+    // It may go on from a little inside of what a part lies on, less than its stride.
+    assert!(!is_part(hit.body) && hit.at.z < 0.01 && hit.at.z > -1.5, "{hit:?}");
+    assert!((hit.distance - (from.z - hit.at.z)).abs() < 0.01, "{hit:?}");
 }
 
 #[test]

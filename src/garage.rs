@@ -9,13 +9,12 @@
 
 use engine::prelude::*;
 
+mod body;
 mod drawing;
 mod poses;
 
-pub use drawing::{
-    LENGTHS, LIMBS, Limb, PAINTS, SIDES, Stance, draw_rider, draw_vehicle, grips, placed, posed,
-    seated,
-};
+pub use body::{LENGTHS, LIMBS, Limb, RIDER, SIDES, frame_of, held, joints, lies, limbs, turn_of_frame};
+pub use drawing::{PAINTS, Stance, draw_rider, draw_vehicle, grips, pose, posed};
 pub use poses::{Figure, Posing, Trick};
 
 /// Scene units in a meter.

@@ -1,18 +1,19 @@
 //! Crashes: a rider thrown off, tumbling, and getting back on.
 //!
-//! A rider sits on their vehicle as a drawing alone, `garage::seated`. One who
+//! A rider sits on their vehicle as a drawing alone, `garage::posed`. One who
 //! lands too hard, too far off the slope, or on anything but the wheels, comes
 //! off as a ragdoll: a body in the physics for each part drawn, held together at
 //! the neck, shoulders, elbows, hips and knees. The tuning says how bad a
 //! landing throws them, `land_angle` and `land_speed` of each vehicle, and how
-//! long they are down. Then the ragdoll is taken away, its last places are kept,
-//! and the parts are drawn on their way from there to the seat while the vehicle
-//! is put on its wheels.
+//! long they are down. Then the ragdoll is taken away, and the rider gets up from
+//! where it lay and springs into the seat, `mount.rs`, while the vehicle is put on
+//! its wheels.
 //!
 //! The parts are in the state, so every player of a match sees the same fall.
 //! They are there only while a rider is down. Wheels, walls and the camera look
 //! past them, by [`ray_past_riders`]: a chassis shoves one, and no vehicle rides
-//! up on it.
+//! up on it. The engine's own limp body (its A210) is points that nothing shoves,
+//! so a fall is not that.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -20,7 +21,8 @@ use engine::prelude::*;
 use physics::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::garage::{LENGTHS, LIMBS, Limb, METER, SIDES, placed, posed, seated};
+use crate::garage::{LENGTHS, LIMBS, Limb, METER, SIDES, frame_of, held, lies, pose};
+use crate::mount::Mount;
 use crate::ride::{LANDING_AIR, Landing, cross, unit};
 use crate::seat::{SEATS, Seat};
 use crate::{Event, Map, Tuning, World, ground};
@@ -89,8 +91,8 @@ pub enum Rider {
     On,
     /// Off it, their parts in the physics, for this many steps now.
     Down { steps: u32 },
-    /// On their way back to it, `steps` of `of` done, from where they lay.
-    Mounting { steps: u32, of: u32, from: Box<[Limb; LIMBS]> },
+    /// On their way back to it, `steps` of `of` done.
+    Mounting { steps: u32, of: u32, back: Box<Mount> },
 }
 
 /// The body of a part of a seat's rider.
@@ -134,16 +136,6 @@ pub fn ray_past_riders(
         gone += hit.distance;
     }
     None
-}
-
-/// The turn from a part's body, whose capsule stands along z, to the part as it
-/// is drawn, whose length is along x if it is a limb.
-fn lies(limb: usize) -> Turn3 {
-    if limb < SIDES[0] {
-        Turn3::NONE
-    } else {
-        Turn3::about(vec3(0.0, 1.0, 0.0), FRAC_PI_2)
-    }
 }
 
 /// How long a part's capsule is, and how far its middle is from its origin.
@@ -283,8 +275,8 @@ pub(crate) fn throw(
 
     // Off the top of it, and from under one that is over, out the way it goes or
     // to a side, wherever there is room.
-    let sits = posed(kind, player.ride.lean, &player.ride.poses(), &player.tricks.posing);
-    let sits = placed(&sits, vehicle.pos, vehicle.turn);
+    let sits = pose(kind, player.ride.lean, &player.ride.poses(), &player.tricks.posing);
+    let sits = held(&sits, &frame_of(vehicle.pos, vehicle.turn));
     let ways = [
         if up.z > 0.2 { up } else { Vec3::ZERO },
         ahead + vec3(0.0, 0.0, 0.3),
@@ -342,32 +334,6 @@ fn clear_and_add(
     join(physics, seat, limbs);
 }
 
-/// `share` of the way from one place to another, over a hop, turning the short
-/// way round.
-fn between(from: &Limb, to: &Limb, share: f32) -> Limb {
-    let far = (to.at - from.at).length();
-    let hop = (4.0 * share * (1.0 - share)) * (far * 0.2).min(METER);
-    let (a, b) = (from.turn, to.turn);
-    let near = if a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0.0 { -1.0 } else { 1.0 };
-    let (s, t) = (f64::from(1.0 - share), f64::from(share) * near);
-    let turn = Turn3::new(
-        a.x * s + b.x * t,
-        a.y * s + b.y * t,
-        a.z * s + b.z * t,
-        a.w * s + b.w * t,
-    );
-    Limb {
-        at: from.at + (to.at - from.at) * share + vec3(0.0, 0.0, hop),
-        turn: turn.unit().unwrap_or(b),
-    }
-}
-
-/// How far on their way they are, easing in and out.
-fn eased(steps: u32, of: u32) -> f32 {
-    let share = (steps as f32 / of.max(1) as f32).min(1.0);
-    share * share * (3.0 - 2.0 * share)
-}
-
 impl World {
     /// The parts of a seat's rider while they are off their vehicle.
     pub fn off_it(&self, seat: usize) -> Option<[Limb; LIMBS]> {
@@ -375,12 +341,7 @@ impl World {
         match &player.rider {
             Rider::On => None,
             Rider::Down { .. } => fallen(&self.physics, seat),
-            Rider::Mounting { steps, of, from } => {
-                let body = self.physics.body(seat as u32)?;
-                let sits = seated(player.ride.vehicle(), player.ride.lean, &player.ride.poses());
-                let (sits, share) = (placed(&sits, body.pos, body.turn), eased(*steps, *of));
-                Some(std::array::from_fn(|index| between(&from[index], &sits[index], share)))
-            }
+            Rider::Mounting { back, .. } => Some(back.limbs()),
         }
     }
 
@@ -391,10 +352,7 @@ impl World {
         match &self.seat(seat)?.rider {
             Rider::On => Some(body.pos),
             Rider::Down { .. } => self.physics.body(part(seat, 0)).map(|trunk| trunk.pos),
-            Rider::Mounting { steps, of, from } => {
-                let from = from[0].at + line(0, from[0].turn) * capsule(0).1;
-                Some(from + (body.pos - from) * eased(*steps, *of))
-            }
+            Rider::Mounting { steps, of, back } => Some(back.followed(body.pos, *steps, *of)),
         }
     }
 
@@ -449,7 +407,8 @@ impl World {
                     if let Some(from) = fallen(&self.physics, seat) {
                         let far = (from[0].at - body.pos).length();
                         let of = (BACK_ON.0 + far * BACK_ON.1).min(BACK_ON.2) as u32;
-                        player.rider = Rider::Mounting { steps: 0, of, from: Box::new(from) };
+                        let back = Box::new(Mount::new(&self.physics, vehicle, &from));
+                        player.rider = Rider::Mounting { steps: 0, of, back };
                     } else {
                         player.rider = Rider::On;
                     }

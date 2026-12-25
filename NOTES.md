@@ -11,9 +11,13 @@ v0.3, dated today, and commits nothing. -->
 
 ## Gameplay
 
+- A thrown rider gets up off the ground, turns round and jumps back into the seat. It takes as long as before.
+
 ## Interface
 
 ## Fixes
+
+- Riders no longer float up off the ground with their arms and legs coming apart on the way back to their vehicle.
 
 # v0.5 · 2026-12-25
 

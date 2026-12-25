@@ -2,17 +2,19 @@
 //! go for each, and the way there and back.
 //!
 //! A pose is a [`Posture`]: how the trunk is turned and where each hand and foot
-//! is. The arms and legs are worked out from it, so on the way from one posture
-//! to another a limb keeps its length and bends at its joint. Like the rest of
+//! is. It goes from one to another by the angles of the trunk, which may turn
+//! right over, and [`Posture::pose`] is then the engine's pose of a body, whose
+//! arms and legs keep their length and bend at their joints. Like the rest of
 //! `garage` it knows no rule: `src/tricks.rs` says which trick is on and how far
 //! out it is.
 
+use engine::people::Pose;
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::ride::cross;
 
-use super::drawing::{LENGTHS, LIMBS, Limb, SIDES, bent, sided};
+use super::body::RIDER;
 
 /// What a rider does off the seat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,12 +130,12 @@ impl Posture {
     }
 
     fn shoulder(&self, index: usize) -> Vec3 {
-        self.hips + self.bend().apply(vec3(0.0, side_of(index) * 1.9, 4.2))
+        self.hips + self.bend().apply(shoulder(side_of(index)))
     }
 
     fn hip(&self, index: usize) -> Vec3 {
         let turn = turned(0.0, self.roll, self.twist);
-        self.hips + turn.apply(vec3(0.2, side_of(index) * 0.9, 0.0))
+        self.hips + turn.apply(vec3(0.0, side_of(index) * RIDER.hip_out, 0.0))
     }
 
     /// The same, its knees given by the line each bends about, across the body.
@@ -170,29 +172,32 @@ impl Posture {
         }
     }
 
-    /// The parts of a rider who holds themselves so, and is [`Posture::hinged`].
-    pub fn limbs(&self) -> [Limb; LIMBS] {
-        let bend = self.bend();
-        let trunk = Limb { at: self.hips, turn: bend };
-        let mut limbs = [trunk; LIMBS];
-        limbs[1] = Limb {
-            at: self.hips + bend.apply(vec3(0.0, 0.0, LENGTHS[0])),
-            turn: turned(self.nod, 0.0, self.look),
-        };
-        for (index, from) in SIDES.into_iter().enumerate() {
-            let (shoulder, hand) = (self.shoulder(index), self.hands[index]);
-            let elbow = cross(self.elbows[index], hand - shoulder);
-            let arm = bent([shoulder, hand], [LENGTHS[2], LENGTHS[3]], elbow);
-            let (hip, foot, across) = (self.hip(index), self.feet[index], self.knees[index]);
-            let knee = cross(across, foot - hip);
-            let leg = bent([hip, foot], [LENGTHS[4], LENGTHS[5]], knee);
-            limbs[from] = arm[0];
-            limbs[from + 1] = arm[1];
-            limbs[from + 2] = sided(leg[0], across);
-            limbs[from + 3] = sided(leg[1], across);
+    /// The engine's pose of a rider who holds themselves so, and is
+    /// [`Posture::hinged`], seen from the chassis.
+    pub fn pose(&self) -> Pose {
+        let (bend, head) = (self.bend(), turned(self.nod, 0.0, self.look));
+        let (ahead, right, up) = (vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+        // Where a joint points, by the line it bends about.
+        let points = |across: Vec3, reach: Vec3| cross(across, reach);
+        Pose {
+            hips: self.hips,
+            neck: self.hips + bend.apply(up * RIDER.spine),
+            hip_right: bend.apply(right),
+            chest_right: bend.apply(right),
+            face: head.apply(ahead),
+            crown: head.apply(up),
+            hands: self.hands,
+            ankles: self.feet,
+            elbows: [0, 1].map(|k| points(self.elbows[k], self.hands[k] - self.shoulder(k))),
+            knees: [0, 1].map(|k| points(self.knees[k], self.feet[k] - self.hip(k))),
+            feet: [ahead; 2],
         }
-        limbs
     }
+}
+
+/// A shoulder from the hips, on a trunk that is upright.
+fn shoulder(side: f32) -> Vec3 {
+    vec3(0.0, side * RIDER.shoulder_out, RIDER.spine - RIDER.shoulder_down)
 }
 
 fn turned(pitch: f32, roll: f32, twist: f32) -> Turn3 {
@@ -257,7 +262,7 @@ fn target(
             to.hips = sits.hips + vec3(1.0, 0.0, 0.5);
             to.pitch = -1.25;
             to.nod = -0.75;
-            let head = to.hips + to.bend().apply(vec3(0.0, 0.0, LENGTHS[0] + 1.0));
+            let head = to.hips + to.bend().apply(vec3(0.0, 0.0, RIDER.spine + 1.0));
             to.hands = [-1.0, 1.0].map(|side| head + vec3(-0.6, side * 1.5, -0.3));
             to.elbows = [vec3(0.2, -1.0, 0.3), vec3(0.2, 1.0, 0.3)];
             to.feet = [
@@ -301,7 +306,7 @@ fn target(
         }
         Trick::Handstand => {
             to.pitch = 2.99;
-            to.hips = bars + vec3(-0.9, 0.0, 5.2) - turned(to.pitch, 0.0, 0.0).apply(vec3(0.0, 0.0, 4.2));
+            to.hips = bars + vec3(-0.9, 0.0, 5.2) - turned(to.pitch, 0.0, 0.0).apply(shoulder(0.0));
             to.nod = 2.5;
             to.feet = [-1.0, 1.0].map(|side| {
                 to.hips + vec3(-0.4 + 2.2 * side * beat(1.2), side * 0.8, 8.2)
@@ -324,7 +329,7 @@ fn target(
 /// Each hand from its shoulder.
 fn shoulders(at: &Posture, hand: impl Fn(f32) -> Vec3) -> [Vec3; 2] {
     let bend = at.bend();
-    [-1.0, 1.0].map(|side| at.hips + bend.apply(vec3(0.0, side * 1.9, 4.2)) + hand(side))
+    [-1.0, 1.0].map(|side| at.hips + bend.apply(shoulder(side)) + hand(side))
 }
 
 /// Knees that point a way of the vehicle's, as the trunk is turned.

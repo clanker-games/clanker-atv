@@ -23,6 +23,7 @@ pub mod course;
 pub mod crash;
 pub mod garage;
 pub mod motor;
+pub mod mount;
 pub mod ride;
 pub mod seat;
 pub mod start;
@@ -299,6 +300,7 @@ impl Game for World {
                 events.push(Event::Struck { vehicle, other, speed });
             }
         }
+        self.mounts();
         self.put_back_and_follow(events);
         self.follow_tricks(events);
         self.follow_challenges(events);
