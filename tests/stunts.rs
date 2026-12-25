@@ -33,19 +33,10 @@ struct Drive {
     speed: f32,
 }
 
-/// Drives `kind` at `things`, each a solid, its place and its turn, from
-/// `start` along `heading`, no faster than `most`.
-fn drive(
-    kind: Kind,
-    things: &[(&str, Vec3, f32)],
-    start: Vec2,
-    heading: f32,
-    most: f32,
-    steps: u32,
-) -> Drive {
+/// Flat ground, and `things` on it, each a solid, its place and its turn.
+fn course_of(things: &[(&str, Vec3, f32)]) -> Physics3 {
     let assets = Assets::load(ASSETS).unwrap_or_else(|errors| panic!("{errors}"));
     let tuning = Tuning::default();
-    let handling = tuning.handling(kind);
     let mut physics = Physics3::new(10.0, vec3(0.0, 0.0, -tuning.gravity));
     physics.add(
         1,
@@ -63,6 +54,22 @@ fn drive(
             NewBody3::fixed(shape, *at).turn(Turn3::about_z(*turn)),
         );
     }
+    physics
+}
+
+/// Drives `kind` at `things`, each a solid, its place and its turn, from
+/// `start` along `heading`, no faster than `most`.
+fn drive(
+    kind: Kind,
+    things: &[(&str, Vec3, f32)],
+    start: Vec2,
+    heading: f32,
+    most: f32,
+    steps: u32,
+) -> Drive {
+    let tuning = Tuning::default();
+    let handling = tuning.handling(kind);
+    let mut physics = course_of(things);
     let mut ride = Ride::new(
         kind,
         &mut physics,
@@ -213,4 +220,67 @@ fn the_quad_and_the_buggy_go_round_the_loop() {
             "{kind:?}: {drive:?}"
         );
     }
+}
+
+/// Each vehicle put flat on its back over each piece's own triangles, the lowest of it 3
+/// units over them, with nothing held and with the gas: it is on its wheels again in 15 s,
+/// there or on the ground beside. The loop's are its line in, its line out and its top.
+#[test]
+fn one_on_its_back_on_a_piece_is_righted() {
+    let pieces = [
+        ("tabletop", &[vec2(150.0, 0.0), vec2(120.0, 10.0), vec2(60.0, 0.0)][..]),
+        ("landing", &[vec2(230.0, 0.0), vec2(330.0, 0.0), vec2(450.0, 20.0)]),
+        ("big_ramp", &[vec2(100.0, 0.0), vec2(250.0, 0.0)]),
+        ("roller", &[vec2(0.0, 0.0), vec2(20.0, 0.0)]),
+        ("loop", &[LOOP_IN, vec2(0.0, -25.0), vec2(0.0, 0.0), vec2(0.0, 25.0), vec2(66.0, 33.0)]),
+    ];
+    let over = |name: &str, places: &[Vec2]| {
+        let course = course_of(&[(name, Vec3::ZERO, 0.0)]);
+        let mut left = Vec::new();
+        for (index, at) in places.iter().enumerate() {
+            for kind in Kind::ALL {
+                for (heading, throttle) in [0.0, 0.8, 1.6].map(|turn| [(turn, 0.0), (turn, 1.0)]).concat() {
+                    if !righted(kind, course.clone(), *at, heading, throttle) {
+                        left.push(format!("{kind:?} on {name} {index}, turned {heading}, gas {throttle}"));
+                    }
+                }
+            }
+        }
+        left
+    };
+    // Each piece on a thread of its own.
+    let left: Vec<String> = std::thread::scope(|scope| {
+        let over = &over;
+        let all = pieces.map(|(name, places)| scope.spawn(move || over(name, places)));
+        all.into_iter().flat_map(|one| one.join().expect("a piece")).collect()
+    });
+    assert!(left.is_empty(), "{} stay over: {left:#?}", left.len());
+}
+
+fn righted(kind: Kind, mut physics: Physics3, at: Vec2, heading: f32, throttle: f32) -> bool {
+    let tuning = Tuning::default();
+    let handling = tuning.handling(kind);
+    let mut ride = Ride::new(kind, &mut physics, CAR, vec3(-2000.0, 0.0, 0.0), Turn3::NONE, handling);
+    // The first step fills the world the rays read.
+    physics.step();
+    let turn = Turn3::about_z(heading) * Turn3::about(vec3(1.0, 0.0, 0.0), std::f32::consts::PI);
+    let half = kind.vehicle().chassis * 0.5;
+    // Its top is down: at nine places of it, how high the thing is over its middle's height.
+    let high = (0..9_u8)
+        .map(|k| {
+            let (x, y) = (f32::from(k % 3) - 1.0, f32::from(k / 3) - 1.0);
+            let place = turn.apply(vec3(x * half.x, y * half.y, half.z));
+            let under = at + place.ground();
+            let hit = physics.ray(under.at_height(400.0), under.at_height(-1.0), Some(CAR));
+            hit.map_or(0.0, |hit| hit.at.z) - place.z
+        })
+        .fold(f32::MIN, f32::max);
+    physics.place(CAR, at.at_height(high + 3.0), turn);
+    let controls = Controls { throttle, ..Controls::default() };
+    (0..900).any(|_| {
+        ride.step(&mut physics, &controls, handling);
+        physics.step();
+        let body = physics.body(CAR).expect("the car");
+        body.turn.tilt() < 0.5 && ride.grounded() * 2 >= ride.wheels.len()
+    })
 }

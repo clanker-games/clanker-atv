@@ -17,6 +17,8 @@ v0.3, dated today, and commits nothing. -->
 
 ## Fixes
 
+- A vehicle flat on its back always gets back on its wheels. Before, one could be stuck there for good.
+
 # v0.3 · 2026-12-24
 
 ## Gameplay

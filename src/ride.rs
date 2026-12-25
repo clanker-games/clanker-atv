@@ -847,6 +847,14 @@ fn feel(
         if hit.distance <= 0.0 || hit.normal.dot(chassis.up) < LEAST_FACING {
             continue;
         }
+        // Flat on its back, the wheel's top is under the land, whose underside
+        // is no ground: pressing on it would hold the vehicle down for good. The
+        // top of a loop faces down too, but nothing is between it and the chassis.
+        if hit.normal.z < 0.0
+            && crash::ray_past_riders(physics, chassis.pos, from, Some(chassis.id)).is_some()
+        {
+            continue;
+        }
         let rim = (wheel.radius * wheel.radius - along * along).sqrt();
         let lift = above - hit.distance + rim;
         if best.is_none_or(|(most, _)| lift > most) {

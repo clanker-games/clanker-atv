@@ -1,6 +1,8 @@
 //! The BMX track: its file is what its code gives, a wheel stands on what is
 //! drawn, every vehicle laps it, its fence holds, and players go there together.
 
+use std::f32::consts::PI;
+
 use atv::bmx::{self, track};
 use atv::challenges::RUNS;
 use atv::ride::{Kind, wrapped};
@@ -466,9 +468,75 @@ fn the_picker_shows_and_the_vehicle_shows_on_the_hill() {
     assert!(seen.tag("vehicle", 0).is_some_and(|own| own.seen > 100));
 }
 
+/// Puts the first seat's vehicle flat on its back, still, the lowest of it 3 units over the
+/// ground, and says after how many steps it was first on its wheels again, if within 15 s.
+fn righted(kind: Kind, at: Vec2, heading: f32, input: Input) -> Option<u32> {
+    let mut world = on_the_track(kind);
+    let mut events = Vec::new();
+    // Its rider is on from the first button.
+    for _ in 0..2 {
+        world.step_players(&alone(Input { up: true, ..Input::NONE }), &mut events);
+    }
+    let vehicle = kind.vehicle();
+    let turn = Turn3::about_z(heading) * Turn3::about(vec3(1.0, 0.0, 0.0), PI);
+    // Its top is down: at nine places of it, how high the ground is over its middle's height.
+    let half = vehicle.chassis * 0.5;
+    let high = (0..9)
+        .map(|k| {
+            let (x, y) = ((k % 3) as f32 - 1.0, (k / 3) as f32 - 1.0);
+            let place = turn.apply(vec3(x * half.x, y * half.y, half.z));
+            bmx::ground(at + place.ground()) - place.z
+        })
+        .fold(f32::MIN, f32::max);
+    world.physics.place(0, at.at_height(high + 3.0), turn);
+    world.physics.set_velocity(0, Vec3::ZERO);
+    world.physics.set_spin(0, Vec3::ZERO);
+    (1..=900).find(|_| {
+        world.step_players(&alone(input), &mut events);
+        world.check_invariants().unwrap();
+        world.body().turn.tilt() < 0.5 && world.ride().grounded() * 2 >= vehicle.wheels.len()
+    })
+}
+
+/// Each vehicle on its back at places `apart` over the whole track, turned four ways, and
+/// those that were never righted.
+fn left_over(apart: f32, input: Input) -> (usize, Vec<String>) {
+    let mut places = Vec::new();
+    let (across, down) = ((track::SIZE.x / apart) as usize, (track::SIZE.y / apart) as usize);
+    for index in 0..across * down {
+        let at = vec2((index % across) as f32 + 0.5, (index / across) as f32 + 0.5) * apart;
+        if track::inside(at) > 60.0 {
+            places.push(at);
+        }
+    }
+    let count = places.len() * 4;
+    let left = each(Kind::ALL.len() * 4, |index| {
+        let (kind, heading) = (Kind::ALL[index % 4], (index / 4) as f32 * 0.8);
+        (places.iter())
+            .filter(|at| righted(kind, **at, heading, input).is_none())
+            .map(|at| format!("{kind:?} at {at:?}, turned {heading}"))
+            .collect::<Vec<_>>()
+    });
+    (count * Kind::ALL.len(), left.concat())
+}
+
+/// A land is a surface, and the wheels of one flat on its back begin under it: they must
+/// not press on its underside, or it is held down for good.
+#[test]
+fn one_on_its_back_anywhere_on_the_land_is_righted() {
+    for input in [Input::NONE, Input { up: true, ..Input::NONE }, Input { up: true, left: true, ..Input::NONE }] {
+        let (tried, left) = left_over(240.0, input);
+        assert!(left.is_empty(), "{} of {tried} stay over with {input:?}: {left:#?}", left.len());
+    }
+}
+
 #[test]
 #[ignore = "it prints numbers and checks nothing"]
 fn measure() {
+    for (name, input) in [("nothing", Input::NONE), ("the gas", Input { up: true, ..Input::NONE })] {
+        let (tried, left) = left_over(100.0, input);
+        println!("on their backs with {name} held: {} of {tried} stay over {left:?}", left.len());
+    }
     for most in [115.0, 130.0, 150.0, 170.0, 1000.0] {
         for (kind, (drive, _)) in Kind::ALL.iter().zip(each(4, |index| lapped(Kind::ALL[index], 2, most, 32.0))) {
             let laps: Vec<String> = drive.laps.iter().map(|&steps| format!("{:.1}", steps as f32 / 60.0)).collect();
