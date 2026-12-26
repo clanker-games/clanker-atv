@@ -11,6 +11,14 @@ v0.3, dated today, and commits nothing. -->
 
 ## Gameplay
 
+## Interface
+
+## Fixes
+
+# v0.6 · 2026-12-26
+
+## Gameplay
+
 - Every vehicle turns much tighter at speed: flat out, a circle is about half as wide as it was.
 - The dirt bike rides all the way round the loop. Hold the gas and go straight at it.
 - A thrown rider gets up off the ground, turns round and jumps back into the seat. It takes as long as before.
