@@ -73,6 +73,21 @@ pub const LEAN_FORWARD: Act = Act::of(World::ACTIONS, "lean_forward");
 pub const LEAN_BACK: Act = Act::of(World::ACTIONS, "lean_back");
 /// Opens the picker of maps, `travel.rs`.
 pub const MAP: Act = Act::of(World::ACTIONS, "map");
+/// The rear wheels' brake, a spin in the air, and what gets one back up.
+pub const SLIDE: Act = Act::of(World::ACTIONS, "slide");
+/// What only gets one back up.
+pub const GET_UP: Act = Act::of(World::ACTIONS, "get_up");
+
+/// Whether the rear wheels' brake is held. `b` is the touch screen's button for it,
+/// which has none for an action.
+pub fn slides(input: &Input) -> bool {
+    input.b || input.held(SLIDE)
+}
+
+/// Whether a player asks to get back up.
+pub fn asks_up(input: &Input) -> bool {
+    slides(input) || input.held(GET_UP)
+}
 
 /// The numbers a person tunes while watching.
 ///
@@ -247,6 +262,9 @@ impl Game for World {
         Action::new("trick", "Trick").key(Bind::F).key(Bind::J).pad(Bind::PadWest),
         Action::new("big_trick", "Big trick").key(Bind::C).key(Bind::K).pad(Bind::PadNorth),
         Action::new("map", "Pick a map").key(Bind::M).pad(Bind::PadRightStick).menu(),
+        // They take their keys from `b`, which is left the touch screen's.
+        Action::new("slide", "Slide, spin").key(Bind::Shift).pad(Bind::PadEast),
+        Action::new("get_up", "Get back up").key(Bind::X),
     ];
     const AIM: bool = true;
 
@@ -287,7 +305,7 @@ impl Game for World {
         for (seat, input) in inputs.iter().enumerate() {
             self.press(seat, input, events);
         }
-        self.falls(&inputs.map(|input| input.b), events);
+        self.falls(&inputs.map(|input| asks_up(&input)), events);
         self.drive(&inputs, events);
         let before = std::array::from_fn(|seat| {
             self.physics.body(seat as u32).map_or(Vec3::ZERO, |body| body.vel)
@@ -501,12 +519,12 @@ impl World {
         };
         if player.rider != Rider::On {
             if matches!(player.rider, Rider::Down { .. }) {
-                hints.push(Hint::key(buttons::B, "get back on"));
+                hints.push(Hint::key("{slide}", "get back on"));
             }
             return BAR.fit(hints);
         }
         if player.ride.lies > 10 {
-            hints.push(Hint::key(buttons::B, "get back up"));
+            hints.push(Hint::key("{slide}", "get back up"));
         } else if player.ride.air > 15 {
             hints.push(Hint::key("^v", "lean"));
             if player.ride.kind != Kind::Truck {
@@ -517,12 +535,12 @@ impl World {
             } else {
                 hints.push(Hint::key("{big_trick}", "big trick, each with <>^v too"));
             }
-            hints.push(Hint::key("{b}+<>", "spin"));
+            hints.push(Hint::key("{slide}+<>", "spin"));
         } else {
             hints.push(Hint::key(buttons::A, "gas"));
             hints.push(Hint::key("v", "brake"));
             hints.push(Hint::key("<>", "steer"));
-            hints.push(Hint::key(buttons::B, "slide"));
+            hints.push(Hint::key("{slide}", "slide"));
             hints.push(Hint::key("{lean_back}", "lean back"));
             hints.push(Hint::key("{lean_forward}", "forward"));
         }

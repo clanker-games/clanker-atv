@@ -1,6 +1,7 @@
 //! How the vehicles ride and drive, on the test course and on a land of heights.
 
 use atv::course;
+use atv::crash::Rider;
 use atv::garage::METER;
 use atv::ride::{Controls, Kind, Ride, km_per_hour, wheel_share};
 use atv::{Event, Start, Tuning, World};
@@ -279,6 +280,182 @@ fn the_bike_leans_into_its_turn() {
         let lean = up.dot(right) * way;
         assert!(lean > 0.3, "held {held} it leans {lean} into the turn");
     }
+}
+
+/// How far a vehicle leans to its right, in radians.
+fn lean(world: &World) -> f32 {
+    let turn = world.body().turn;
+    let up = turn.apply(vec3(0.0, 0.0, 1.0));
+    let right = Turn3::about_z(turn.heading()).apply(vec3(0.0, 1.0, 0.0));
+    trig::atan2(up.dot(right), up.z)
+}
+
+#[test]
+fn the_bike_goes_over_once_for_each_turn_and_stays_there() {
+    // Flat out, right and then left, on flat ground and over the dirt track,
+    // whose bumps throw its wheels off the ground.
+    for (start, most) in [(Start::Flat, 1), (Start::Track, 3)] {
+        let (mut before, mut way, mut back) = (0.0_f32, 0.0_f32, 0);
+        let mut hops = 0;
+        play(tuning(Kind::Bike, start), "up:280 up+right:60 up+left:80", |frame, world| {
+            let now = lean(world);
+            let moved = now - before;
+            before = now;
+            hops += u32::from(frame > 280 && world.ride().air > 0);
+            if frame > 280 && moved.abs() > 0.01 {
+                back += i32::from(moved * way < 0.0);
+                way = moved;
+            }
+        });
+        assert!(back <= most, "{start:?}: its lean turned back {back} times");
+        assert!(start == Start::Flat || hops > 0, "{start:?}: it met no bump");
+        assert!(before < -0.5, "{start:?}: it ends leaning {before}");
+    }
+}
+
+#[test]
+fn each_turns_hard_at_speed_and_stays_on_its_wheels() {
+    // Meters across a circle with everything held from the top speed.
+    for (kind, most) in Kind::ALL.into_iter().zip([60.0, 60.0, 100.0, 100.0]) {
+        let across = circle(kind, 999.0).0 / METER;
+        assert!(0.0 < across && across < most, "the {}'s is {across} m", name(kind));
+        for fast in [60.0, 120.0, 180.0, 999.0] {
+            let mut world = World::new(1, tuning(kind, Start::Flat));
+            for step in 0..800 {
+                let up = speed(&world) < fast;
+                world.step(&Input { up, right: step >= 400, ..Input::NONE }, &mut Vec::new());
+                let tilt = world.body().turn.tilt();
+                let most = if kind == Kind::Bike { 0.9 } else { 0.35 };
+                assert!(tilt < most, "the {} at {fast} is tipped {tilt} at {step}", name(kind));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_hard_landing_with_the_wheels_turned_does_not_flip_it() {
+    for kind in Kind::ALL {
+        for held in [Input::NONE, Input { right: true, ..Input::NONE }] {
+            for tilt in [0.0, 0.1] {
+                let mut world = World::new(1, tuning(kind, Start::Flat));
+                let lean = Turn3::about(vec3(1.0, 0.0, 0.0), tilt);
+                world.physics.place(0, vec3(400.0, 1000.0, kind.vehicle().stands() + 1.0), lean);
+                world.physics.set_velocity(0, vec3(135.0, 0.0, -85.0));
+                let mut most = 0.0_f32;
+                for _ in 0..90 {
+                    world.step(&held, &mut Vec::new());
+                    most = most.max(world.body().turn.tilt());
+                }
+                assert!(most < 0.8, "the {} from {tilt}, {held:?}: tipped {most}", name(kind));
+            }
+        }
+    }
+}
+
+#[test]
+fn the_bike_s_rider_stays_on_all_round_the_loop_in_the_park() {
+    // The gas and nothing else, from the park's own run up.
+    let mut over = false;
+    let (world, events) = play(tuning(Kind::Bike, Start::Loop), "up:600", |_, world| {
+        let up = world.body().turn.apply(vec3(0.0, 0.0, 1.0)).z;
+        over |= up < -0.9 && world.ride().grounded() > 0;
+    });
+    let thrown = events.iter().filter(|event| matches!(event, Event::Thrown { .. })).count();
+    assert!(over && thrown == 0, "over the top: {over}, thrown {thrown} times");
+    assert!(world.body().pos.x < 800.0, "it got to {:?}", world.body().pos);
+    assert!(world.body().turn.tilt() < 0.3, "it comes out tipped {}", world.body().turn.tilt());
+}
+
+/// Drives a kind through the park's loop with the gas held, `back` the other way
+/// round and `steers` to turn in it, and checks the camera at each step: it never jumps, and has
+/// the vehicle in the middle of the picture, seen. Gives back the world.
+fn filmed_round_the_loop(kind: Kind, back: bool, steers: bool) -> World {
+    let assets = engine::assets::Assets::of::<World>().unwrap_or_else(|errors| panic!("{errors}"));
+    let mut world = World::new(1, tuning(kind, Start::Loop));
+    if back {
+        // The other way: in by its way out, from as far off.
+        let (from, turn) = Start::Loop.place();
+        let ahead = turn.apply(vec3(1.0, 0.0, 0.0)).ground();
+        let height = world.body().pos.z - from.z;
+        let middle = vec2(1050.0, 900.0);
+        let at = middle - (from.ground() - middle) * 0.6;
+        let ground = world.physics.ray(at.at_height(300.0), at.at_height(-300.0), None).expect("the land").at;
+        let about = Turn3::about_z((-ahead).angle());
+        world.physics.place(0, ground + vec3(0.0, 0.0, height), about);
+        world.seats[0].as_mut().unwrap().view = (-ahead).angle();
+    }
+    let (mut events, mut over) = (Vec::new(), false);
+    let mut before: Option<Vec3> = None;
+    for step in 0..720 {
+        let up = world.body().turn.apply(vec3(0.0, 0.0, 1.0)).z;
+        // Flat out, the buggy may catch its nose on the way out.
+        let gas = kind != Kind::Buggy || world.body().vel.length() < 190.0;
+        world.step(&Input { up: gas, right: steers && up < 0.5, ..Input::NONE }, &mut events);
+        let (camera, pos) = (world.camera_of(0), world.body().pos);
+        over |= up < -0.9 && world.ride().grounded() > 0;
+        let seat = world.seat(0).unwrap();
+        if seat.rider != Rider::On || (over && seat.looping == 0.0) {
+            break;
+        }
+        let off = camera.from - pos;
+        let said = format!("{kind:?}, back {back}, steers {steers}, step {step}, at {pos:?}");
+        if let Some(before) = before.filter(|_| world.seat(0).unwrap().looping > 0.0) {
+            assert!((off - before).length() < 8.0, "the camera jumps {}: {said}", (off - before).length());
+            let on = camera.project(pos, World::CANVAS_SIZE).expect("it is ahead of the camera");
+            assert!((on.x - 320.0).abs() < 60.0 && (100.0..300.0).contains(&on.y), "it is at {on:?}: {said}");
+            if step % 10 == 0 {
+                let mut list = DrawList::new();
+                world.draw(&mut list);
+                let seen = engine::seen_at(&list, assets, World::CANVAS_SIZE).tag("vehicle", 0).map_or(0, |all| all.seen);
+                assert!(seen > 250, "only {seen} of it is seen: {said}");
+            }
+        }
+        before = Some(off);
+    }
+    assert!(over, "{kind:?}, back {back}: it was never over the top");
+    world
+}
+
+#[test]
+fn the_camera_shows_a_vehicle_all_round_the_loop_and_goes_back_behind() {
+    std::thread::scope(|scope| {
+        for (kind, back) in [(Kind::Bike, false), (Kind::Bike, true), (Kind::Quad, false), (Kind::Buggy, false)] {
+            scope.spawn(move || {
+                let world = filmed_round_the_loop(kind, back, false);
+                let (seat, body) = (world.seat(0).unwrap(), world.body());
+                assert_eq!(seat.looping, 0.0, "{kind:?}");
+                let camera = world.camera_of(0);
+                let looks = (camera.at - camera.from).ground().angle();
+                let off = atv::ride::wrapped(looks - body.turn.heading()).abs();
+                assert!(off < 0.3, "{kind:?}, back {back}: it looks {off} off the way ahead");
+            });
+        }
+        // One that steers off it on the way is filmed as smoothly till it falls.
+        scope.spawn(|| filmed_round_the_loop(Kind::Bike, false, true));
+    });
+}
+
+#[test]
+fn shift_slides_and_spins_and_x_only_gets_up() {
+    let bound = |act: &str| {
+        let action = World::ACTIONS.iter().find(|action| action.name == act).expect(act);
+        (action.keys, action.pad)
+    };
+    assert_eq!(bound("slide"), ([Some(Bind::Shift), None], Some(Bind::PadEast)));
+    assert_eq!(bound("get_up"), ([Some(Bind::X), None], None));
+
+    let play = |script: &str| {
+        let script = Script::parse_for::<World>(script).expect("a script");
+        let run = Run::<World>::new(1, tuning(Kind::Quad, Start::Flat), script);
+        let mut runner = run.runner();
+        runner.run_to(run.end());
+        runner.into_state()
+    };
+    let turned = |held: &str| play(&format!("up:200 up+right{held}:40")).body().turn.heading();
+    // As the touch screen's `b` does, and no more than none for the other.
+    assert_eq!(turned("+slide"), turned("+b"));
+    assert!(turned("+slide") > turned("") + 0.2, "{} {}", turned("+slide"), turned(""));
+    assert_eq!(turned("+get_up"), turned(""));
 }
 
 #[test]

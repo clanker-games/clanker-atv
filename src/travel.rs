@@ -14,7 +14,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::challenges::{fades, middle};
 use crate::seat::touched;
-use crate::{CANVAS_SIZE, Event, HUD_INK, MAP, SEATS, Start, World, basin, bmx, course, garage};
+use crate::{
+    CANVAS_SIZE, Event, HUD_INK, MAP, SEATS, Start, World, asks_up, basin, bmx, course, garage,
+};
 
 /// The lands there are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -158,7 +160,7 @@ impl World {
                     choice.wants = (map != here).then_some((map, WISH));
                     (choice.open, choice.shut) = (None, true);
                 }
-                Some(_) if pressed.b || pressed.held(MAP) => {
+                Some(_) if asks_up(&pressed) || pressed.held(MAP) => {
                     (choice.open, choice.shut) = (None, true);
                 }
                 Some(map) if pressed.right || pressed.down => choice.open = Some(map.along(1)),
@@ -213,7 +215,7 @@ impl World {
         Some(vec![
             Hint::key("<>", "choose"),
             Hint::key(buttons::A, "go"),
-            Hint::key(buttons::B, "stay"),
+            Hint::key("{slide}", "stay"),
         ])
     }
 

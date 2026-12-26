@@ -449,8 +449,8 @@ fn the_big_jump_is_landed_from_the_park_s_own_run_up() {
 }
 
 #[test]
-fn the_quad_and_the_buggy_go_round_the_loop_in_the_park() {
-    for kind in [Kind::Quad, Kind::Buggy] {
+fn all_but_the_truck_go_round_the_loop_in_the_park() {
+    for kind in [Kind::Quad, Kind::Bike, Kind::Buggy] {
         let (from, turn) = Start::Loop.place();
         let mut drive = Drive::new(kind, from.ground(), turn.heading());
         while drive.steps < 900 && drive.body().pos.x > 800.0 {

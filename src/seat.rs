@@ -15,7 +15,11 @@ use crate::crash::{self, Rider};
 use crate::motor::{self, Motor};
 use crate::ride::{self, Controls, Kind, Ride};
 use crate::tricks::{BIG_TRICK, TRICK, Tricks};
-use crate::{CANVAS_SIZE, Event, HUD_INK, LEAN_BACK, LEAN_FORWARD, Tuning, World, garage};
+use crate::{
+    CANVAS_SIZE, Event, GET_UP, HUD_INK, LEAN_BACK, LEAN_FORWARD, SLIDE, Tuning, World, asks_up,
+    basin, garage, slides,
+};
+use crate::travel::Map;
 
 /// The most players of a match: a paint each, `garage::PAINTS`.
 pub const SEATS: usize = garage::PAINTS.len();
@@ -29,6 +33,13 @@ const CHANGE_DROP: f32 = 1.0;
 
 /// How quickly the camera swings to a side for a trick and back, a second.
 const SWINGS: f32 = 3.5;
+
+/// How long the camera takes to swing out to the side of a loop, and back.
+const LOOP_SECONDS: f32 = 0.7;
+/// How much farther off it is there, to see the loop round the vehicle.
+const LOOP_BACK: f32 = 1.4;
+/// A vehicle in the loop on a floor less upright than this is on its way round.
+const LOOP_FLOOR: f32 = 0.96;
 
 /// Up to this many steps after its wheels left the ground, the gas or the brake
 /// pressed is still that, and not a lean: a hop over a bump is no jump.
@@ -71,6 +82,9 @@ pub struct Seat {
     pub swing: f32,
     /// The height their camera follows, which smooths the bumps out.
     pub view_z: f32,
+    /// How far out to the side of the loop it is, from 0 to 1: a camera cannot
+    /// roll, so none can follow a vehicle over the top from behind.
+    pub looping: f32,
     /// Their vehicle's engine, for the ear alone.
     pub motor: Motor,
 }
@@ -90,13 +104,19 @@ impl Seat {
             view: turn.heading(),
             swing: 0.0,
             view_z: ground.z + kind.vehicle().stands(),
+            looping: 0.0,
             motor: Motor::default(),
         }
     }
 
     /// Turns the camera after the vehicle, for one step. It looks the same way
-    /// while its rider is off, `at` the place it follows.
-    fn follow(&mut self, body: &Body3, at: Vec3, (camera_turn, camera_trick): (f32, f32)) {
+    /// while its rider is off, `at` the place it follows, and all the way round a
+    /// loop, `at_loop` being whether it is at one.
+    fn follow(&mut self, body: &Body3, at: Vec3, at_loop: bool, (camera_turn, camera_trick): (f32, f32)) {
+        let up = body.turn.apply(vec3(0.0, 0.0, 1.0)).z;
+        let loops = at_loop && self.rider == Rider::On && (self.ride.floor.z < LOOP_FLOOR || up < 0.5);
+        let step = DT / LOOP_SECONDS;
+        self.looping = (self.looping + if loops { step } else { -step }).clamp(0.0, 1.0);
         let swung = if self.tricks.posing.now.is_some() { camera_trick } else { 0.0 };
         self.swing += (swung - self.swing) * (SWINGS * DT);
         let going = body.vel.ground();
@@ -105,7 +125,7 @@ impl Seat {
         // on its end or going backward leaves the view as it is.
         // In a jump it is the way it goes alone, whichever way a flip has its nose.
         let jumps = self.ride.air > ride::LANDING_AIR;
-        if ahead.length() > 0.3 && self.rider == Rider::On && !(jumps && going.length() < 40.0) {
+        if !loops && ahead.length() > 0.3 && self.rider == Rider::On && !(jumps && going.length() < 40.0) {
             let mut way = ahead.normalized();
             if jumps {
                 way = going.normalized();
@@ -115,7 +135,8 @@ impl Seat {
             let share = camera_turn * DT;
             self.view = ride::wrapped(self.view + ride::wrapped(way.angle() - self.view) * share);
         }
-        self.view_z += (at.z - self.view_z) * (8.0 * DT);
+        // In a loop there are no bumps, and it goes up and down fast.
+        self.view_z += (at.z - self.view_z) * ((8.0 + 22.0 * self.looping) * DT);
     }
 }
 
@@ -139,7 +160,7 @@ fn first_kind(seat: usize, tuning: &Tuning) -> Kind {
 /// Whether any button that drives is held.
 pub(crate) fn touched(input: &Input) -> bool {
     input.up || input.down || input.left || input.right || input.a || input.b || input.start
-        || [LEAN_FORWARD, LEAN_BACK, TRICK, BIG_TRICK].into_iter().any(|act| input.held(act))
+        || [LEAN_FORWARD, LEAN_BACK, TRICK, BIG_TRICK, SLIDE, GET_UP].into_iter().any(|act| input.held(act))
 }
 
 /// A vehicle's box seen from above: its middle, the way it faces and its half
@@ -338,6 +359,7 @@ impl World {
 
     /// Puts back whoever left the land, and turns every camera.
     pub(crate) fn put_back_and_follow(&mut self, events: &mut Vec<Event>) {
+        let map = self.start.map();
         for seat in 0..SEATS {
             if self.seats[seat].is_none() {
                 continue;
@@ -355,7 +377,8 @@ impl World {
             let at = self.followed(seat);
             if let (Some(player), Some(body)) = (&mut self.seats[seat], self.physics.body(vehicle)) {
                 let turns = (self.tuning.camera_turn, self.tuning.camera_trick);
-                player.follow(body, at.unwrap_or(body.pos), turns);
+                let at_loop = map == Map::Basin && basin::at_loop(body.pos);
+                player.follow(body, at.unwrap_or(body.pos), at_loop, turns);
             }
         }
     }
@@ -364,10 +387,14 @@ impl World {
     /// something stands between them. A seat no one plays sees its place.
     pub fn camera_of(&self, seat: usize) -> Camera3 {
         let body = self.physics.body(seat as u32);
+        // Out to the side the vehicle came in from, where nothing hides it.
+        let out = self.seat(seat).map_or(0.0, |player| {
+            player.looping * player.looping * (3.0 - 2.0 * player.looping)
+        });
         let (at, view, length) = match (self.seat(seat), self.followed(seat)) {
             (Some(player), Some(at)) => (
                 at.ground().at_height(player.view_z + 6.0),
-                player.view + player.swing,
+                player.view + player.swing + out * std::f32::consts::FRAC_PI_2,
                 player.ride.vehicle().chassis.x,
             ),
             _ => {
@@ -375,12 +402,15 @@ impl World {
                 (ground + vec3(0.0, 0.0, 10.0), turn.heading(), garage::QUAD.chassis.x)
             }
         };
-        let back = Vec2::from_angle(view) * -(self.tuning.camera_back + length);
-        let wanted = back.at_height(self.tuning.camera_up + length * 0.3);
+        let back = Vec2::from_angle(view) * -((self.tuning.camera_back + length) * (1.0 + (LOOP_BACK - 1.0) * out));
+        // Level with it in a loop: from above, the loop's own edge hides it.
+        let wanted = back.at_height((self.tuning.camera_up + length * 0.3) * (1.0 - out));
         let share = match crash::ray_past_riders(&self.physics, at, at + wanted, body.map(|body| body.id)) {
             Some(hit) => (hit.distance / wanted.length() * 0.9).max(0.2),
             None => 1.0,
         };
+        // The loop's poles go by in front of it there, and do not push it in.
+        let share = share + (1.0 - share) * (out * 20.0).min(1.0);
         let ahead = Vec2::from_angle(view) * 20.0;
         Camera3::look(at + wanted * share, at + ahead.at_height(4.0)).angle(self.tuning.camera_angle)
     }
@@ -454,17 +484,17 @@ impl Seat {
         }
         if self.ride.air <= HOP {
             self.held = (input.up, input.down);
-            self.held_slide = input.b;
+            self.held_slide = slides(input);
         } else {
             self.held = (self.held.0 && input.up, self.held.1 && input.down);
-            self.held_slide &= input.b;
+            self.held_slide &= slides(input);
         }
         let toward = |forward: bool, back: bool| f32::from(forward) - f32::from(back);
         let pressed = (input.up && !self.held.0, input.down && !self.held.1);
         // Up and down pick a trick while its button is held, and lean no one.
         let picks = self.tricks.ask(input, self.ride.kind, pressed);
         let pressed = toward(pressed.0 && !picks.0, pressed.1 && !picks.1);
-        let spins = input.b && !self.held_slide;
+        let spins = slides(input) && !self.held_slide;
         let tricks = input.held(TRICK) || input.held(BIG_TRICK);
         let asked = toward(input.held(LEAN_FORWARD), input.held(LEAN_BACK));
         let stick = f32::from(input.aim.1) / -127.0;
@@ -477,8 +507,8 @@ impl Seat {
             spin: if spins { input.axis_x() } else { 0.0 },
             // Only those with a `roll_turn` do.
             roll: if tricks { input.axis_x() } else { 0.0 },
-            slide: input.b,
-            right: input.b,
+            slide: slides(input),
+            right: asks_up(input),
             loose: false,
         }
     }

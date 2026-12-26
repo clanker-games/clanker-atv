@@ -36,6 +36,10 @@ const STOP_BACK: f32 = 0.25;
 /// How much of what a wheel gives ahead counts against what it can give to the
 /// side: at 1 a vehicle under power has little grip left to turn with.
 const AHEAD_COUNTS: f32 = 0.55;
+/// The most load a tyre holds by, in its weights at rest. A loop presses nearly
+/// this much and a landing many times it, for a step or two: with the wheels
+/// turned, all of that to the side would throw the vehicle over.
+const MOST_LOADED: f32 = 6.0;
 /// How many times faster a slide with the rear wheels locked may turn it.
 const SLIDE_TURN: f32 = 2.5;
 /// Where a damper gives way: pressed in faster than this, in units a second, it
@@ -61,6 +65,19 @@ const LEAN_STOPS: f32 = 16.0;
 /// steers, and the steps in the air by which a hop has become a jump.
 const HOP_FOLLOWS: f32 = 0.6;
 const HOPS: (f32, f32) = (20.0, 40.0);
+/// How fast a bike's rider leans it into a turn and out of it, radians a second:
+/// quicker, and its wheels leave the ground under it. And the furthest over.
+const BANKS: f32 = 2.8;
+const BANKED: f32 = 0.65;
+/// Ground whose normal is less upright than the second of these holds a bike's
+/// balance by itself, as in a loop, and past the first the world's up alone does.
+const STEEP: (f32, f32) = (0.7, 0.3);
+/// And only for one that goes up it, down it or over its top, not along it: from
+/// none of it to all, by how far up or down the nose is, 1 straight up.
+const CLIMBS: (f32, f32) = (0.2, 0.5);
+/// How far to a side a bike's rider lets less steep ground tip what they hold
+/// upright, in radians: a loop begins to turn over a bike that goes in at a slant.
+const SETTLES: f32 = 0.15;
 /// A chassis whose up is less upright than this is in a flip: past 60 degrees.
 const FLIPS: f32 = 0.5;
 /// How near its path, in radians, a spin that is let go of finds its way to it,
@@ -76,6 +93,11 @@ const LYING: f32 = 1.0;
 /// Steps a vehicle lies still before it is righted unasked, and when asked.
 const LIES_FOR: u32 = 90;
 const ASKED_AFTER: u32 = 10;
+/// One being righted that falls slower than this, in units a second, with no
+/// ground under it, is held up by something.
+const HANGING: f32 = 5.0;
+/// How hard it is then pushed off, in units a second squared.
+const OFF_AN_EDGE: f32 = 80.0;
 /// The most steps one righting takes.
 const RIGHTING: u32 = 120;
 
@@ -278,6 +300,11 @@ pub struct Ride {
     /// How far the rider leans forward and to the right, each from -1 to 1.
     /// Only drawing reads it.
     pub lean: Vec2,
+    /// How far a bike's rider holds it over to its right, in radians. It follows
+    /// what is steered and not the bumps, and lasts through a hop.
+    pub bank: f32,
+    /// The normal of the ground it last had its wheels on.
+    pub floor: Vec3,
     /// Steps since a wheel last touched.
     pub air: u32,
     /// Whether the rider has leaned since then, and so set the nose themselves.
@@ -318,6 +345,8 @@ impl Ride {
             wheels: vec![WheelState::default(); vehicle.wheels.len()],
             steer: 0.0,
             lean: Vec2::ZERO,
+            bank: 0.0,
+            floor: vec3(0.0, 0.0, 1.0),
             air: 0,
             set_nose: false,
             set_spin: false,
@@ -352,6 +381,8 @@ impl Ride {
             wheels: vec![WheelState::default(); self.wheels.len()],
             steer: 0.0,
             lean: Vec2::ZERO,
+            bank: 0.0,
+            floor: vec3(0.0, 0.0, 1.0),
             air: 0,
             set_nose: false,
             set_spin: false,
@@ -395,7 +426,13 @@ impl Ride {
                 continue;
             };
             let share = chassis.mass * wheel_share(vehicle, wheel);
-            let press = press(&chassis, vehicle, handling, &feel, share);
+            // The wheel across from it, if that is pressed onto its stop too.
+            let across = (vehicle.wheels.iter().zip(&feels))
+                .find(|(other, _)| other.hub.x == wheel.hub.x && other.hub.y == -wheel.hub.y)
+                .filter(|_| wheel.hub.y != 0.0)
+                .and_then(|(_, feel)| feel.as_ref())
+                .filter(|other| other.lift > vehicle.bump);
+            let press = press(&chassis, vehicle, handling, &feel, share, across, wheel.hub.y);
             let tyre = Tyre {
                 share,
                 press,
@@ -427,7 +464,12 @@ impl Ride {
         }
 
         let landing = self.count_air(&chassis, &feels);
+        let floor = (feels.iter().flatten()).fold(Vec3::ZERO, |all, feel| all + feel.normal);
+        if floor != Vec3::ZERO {
+            self.floor = unit(floor);
+        }
         self.lean_rider(controls);
+        self.bank_over(&chassis, controls, handling);
         if !controls.loose {
             self.shift_weight(physics, &chassis, controls, handling);
             self.hold_up(physics, &chassis, controls, handling, rolling);
@@ -442,11 +484,13 @@ impl Ride {
     fn turn_wheel(&mut self, chassis: &Chassis, controls: &Controls, handling: &Handling) {
         let along = chassis.vel.dot(chassis.ahead);
         let across = chassis.vel.dot(chassis.side);
-        let base = wheel_base(self.vehicle());
-        let narrow = trig::atan(base * handling.corner * chassis.gravity / along.powi(2).max(1.0));
-        let most = handling.steer.min(narrow);
+        let most = self.most_steer(chassis, handling);
         let drift = if along > 30.0 && self.air == 0 {
-            trig::atan2(across, along) * handling.caster
+            // A tyre slips a little to hold the turn asked for: only more than
+            // that is a slide.
+            let turn = handling.corner * chassis.gravity * controls.steer.abs().min(1.0);
+            let holds = turn * DT / handling.bite.max(0.01);
+            trig::atan2(across - across.clamp(-holds, holds), along) * handling.caster
         } else {
             0.0
         };
@@ -454,6 +498,46 @@ impl Ride {
             .clamp(-handling.steer, handling.steer);
         let rate = handling.steer_rate * DT;
         self.steer += (wanted - self.steer).clamp(-rate, rate);
+    }
+
+    /// The furthest the wheels are turned at the speed it goes, in radians.
+    fn most_steer(&self, chassis: &Chassis, handling: &Handling) -> f32 {
+        // By its speed whichever way it slides: by the speed ahead alone, a slide
+        // would turn the wheels further and so spin it. And along its own floor,
+        // not the land's, for a loop.
+        let speed = (chassis.vel - chassis.up * chassis.vel.dot(chassis.up)).length();
+        let base = wheel_base(self.vehicle());
+        // Wheels held over turn a tighter circle than upright ones.
+        let corner = handling.corner * chassis.gravity * trig::cos(self.bank);
+        let narrow = trig::atan(base * corner / speed.powi(2).max(1.0));
+        handling.steer.min(narrow)
+    }
+
+    /// How much the floor it is on is a wall it climbs or a ceiling, from 0 to 1.
+    fn steep(&self, chassis: &Chassis) -> f32 {
+        ((STEEP.0 - self.floor.z) / (STEEP.0 - STEEP.1)).clamp(0.0, 1.0) * chassis.climbs()
+    }
+
+    /// Moves a bike's lean toward the one that balances the turn asked for. In a
+    /// hop it stays as it was, and it comes upright through a jump.
+    fn bank_over(&mut self, chassis: &Chassis, controls: &Controls, handling: &Handling) {
+        if handling.balance <= 0.0 {
+            return;
+        }
+        let wanted = if controls.loose || self.righting > 0 {
+            0.0
+        } else if self.air > 0 {
+            if self.air < LANDING_AIR { self.bank } else { 0.0 }
+        } else {
+            let along = chassis.vel.dot(chassis.ahead);
+            let steer = controls.steer.clamp(-1.0, 1.0) * self.most_steer(chassis, handling);
+            let circle = wheel_base(self.vehicle()) * trig::cos(self.bank);
+            let pull = along * along * trig::tan(steer) / circle;
+            // A loop presses it to its floor harder than gravity does the flat.
+            trig::atan(pull / chassis.gravity).clamp(-BANKED, BANKED) * (1.0 - self.steep(chassis))
+        };
+        let rate = BANKS * DT;
+        self.bank += (wanted - self.bank).clamp(-rate, rate);
     }
 
     /// Moves the rider toward the inside of the turn, forward a little on the
@@ -486,12 +570,15 @@ impl Ride {
         }
         let normals = (feels.iter().flatten()).fold(Vec3::ZERO, |all, feel| all + feel.normal);
         let normal = unit(normals);
-        let off = cross(chassis.up, normal).length();
+        let off = |up: Vec3| trig::atan2(cross(up, normal).length(), up.dot(normal));
+        // A bike held over into its turn may land so: that is no miss.
+        let (sin, cos) = trig::sin_cos(self.bank);
+        let held = chassis.up * cos + cross(chassis.ahead, chassis.up) * sin;
         Some(Landing {
             air,
             speed: (-chassis.vel.z).max(0.0),
             into: (-chassis.vel.dot(normal)).max(0.0),
-            angle: trig::atan2(off, chassis.up.dot(normal)),
+            angle: off(chassis.up).min(off(held)),
             going: chassis.vel.length(),
             normal,
         })
@@ -530,7 +617,11 @@ impl Ride {
         if self.righting > 0 {
             return;
         }
-        let flying = self.air > 0;
+        // Off a steep floor for a moment, a bike in a loop rides on as it was.
+        let steep = self.steep(chassis);
+        let rides = self.air == 0 || (self.air < LANDING_AIR && steep > 0.0);
+        let rides = rides && handling.balance > 0.0;
+        let flying = self.air > 0 && !rides;
         if flying {
             self.turn_nose(physics, chassis, controls, handling);
             self.turn_round(physics, chassis, controls, handling);
@@ -542,7 +633,7 @@ impl Ride {
             }
         }
         // Upside down it turns on as it was, so a flip comes round.
-        if chassis.up.z <= 0.0 {
+        if chassis.up.z <= 0.0 && !(rides && steep > 0.0) {
             return;
         }
         // How far it leans to its right, from upright.
@@ -554,22 +645,29 @@ impl Ride {
         } else {
             chassis.up.z
         };
-        let lean = trig::atan2(chassis.up.dot(right), upright);
+        let mut lean = trig::atan2(chassis.up.dot(right), upright);
+        if rides {
+            // From the floor's up the steeper that is: on a wall, or over the top
+            // of a loop, the world's says nothing of how a bike stands.
+            let side = cross(self.floor, chassis.ahead);
+            let stands = trig::atan2(chassis.up.dot(side), chassis.up.dot(self.floor));
+            let most = SETTLES * chassis.climbs() + steep * std::f32::consts::PI;
+            lean = wrapped(lean - wrapped(lean - stands).clamp(-most, most));
+        }
         let leaning = -chassis.spin.dot(chassis.ahead);
         let mut turn = Vec3::ZERO;
 
         if handling.balance > 0.0 && lean.abs() < LOST_BALANCE {
-            let along = chassis.vel.dot(chassis.ahead);
-            let wanted = if flying {
-                0.0
-            } else {
-                trig::atan(along * chassis.spin.z / chassis.gravity).clamp(-0.85, 0.85)
-            };
             let k = handling.balance;
-            let speed_up = k * k * (wanted - lean) - 2.0 * k * leaning;
-            // The rider also takes up what the wheels do to the balance.
-            let taken_up = rolling / chassis.inertia.x;
-            turn = turn + chassis.ahead * -(speed_up + taken_up);
+            let speed_up = k * k * (self.bank - lean) - 2.0 * k * leaning;
+            turn = turn + chassis.ahead * -speed_up;
+            // The rider also takes up what the wheels do to the balance, all
+            // through the step as they do it: at once, before it, would carry the
+            // bike further over than it is held each step.
+            for way in [-0.5, 0.5] {
+                let at = chassis.pos + chassis.side * (way * 2.0);
+                physics.force(chassis.id, chassis.up * (-rolling * way), Some(at));
+            }
         } else if flying && lean.abs() < LOST_BALANCE {
             let k = handling.air_level;
             turn = turn + chassis.ahead * -(-k * k * lean - 1.6 * k * leaning);
@@ -699,11 +797,16 @@ impl Ride {
         let stands = self.vehicle().stands();
         let reach = vec3(0.0, 0.0, stands * 6.0);
         let height = (crash::ray_past_riders(physics, chassis.pos, chassis.pos - reach, Some(self.body)))
-            .map_or(reach.z, |hit| hit.distance);
+            .map(|hit| hit.distance);
+        // Nothing under its middle, and yet it does not fall: it hangs on an
+        // edge, and is lifted off it and on the way it faces.
+        let hangs = height.is_none() && chassis.vel.z > -HANGING;
+        let on = if hangs { unit(chassis.ahead.ground().at_height(0.0)) * OFF_AN_EDGE } else { Vec3::ZERO };
+        let height = height.unwrap_or(if hangs { 0.0 } else { reach.z });
         let rise = (stands * 1.3 - height).clamp(-stands, stands) * 30.0 - chassis.vel.z * 9.0;
         let lift = vec3(
-            -chassis.vel.x * 2.0,
-            -chassis.vel.y * 2.0,
+            on.x - chassis.vel.x * 2.0,
+            on.y - chassis.vel.y * 2.0,
             (chassis.gravity + rise).max(0.0),
         );
         physics.force(self.body, lift * chassis.mass, None);
@@ -761,6 +864,12 @@ impl Chassis {
     fn faces_its_way(&self) -> f32 {
         let (ahead, going) = (self.ahead.ground(), self.vel.ground());
         ahead.dot(going) / (ahead.length() * going.length()).max(1.0e-3)
+    }
+
+    /// How much it goes up, down or upside down, and not level, from 0 to 1.
+    fn climbs(&self) -> f32 {
+        let far = self.ahead.z.abs().max(-self.up.z);
+        ((far - CLIMBS.0) / (CLIMBS.1 - CLIMBS.0)).clamp(0.0, 1.0)
     }
 
     /// How fast the place `at` on it moves.
@@ -875,13 +984,17 @@ fn feel(
     })
 }
 
-/// How hard the ground presses the wheel: the spring and its damper.
+/// How hard the ground presses the wheel: the spring, its damper and the stop.
+/// `across` is the wheel at the axle's other end, when both are on their stops,
+/// and `out` how far to the side this one is.
 fn press(
     chassis: &Chassis,
     vehicle: &Vehicle,
     handling: &Handling,
     feel: &Feel,
     share: f32,
+    across: Option<&Feel>,
+    out: f32,
 ) -> f32 {
     let weight = share * chassis.gravity;
     // From nothing at full droop, through the wheel's weight at rest, to
@@ -891,7 +1004,8 @@ fn press(
     let spring = 1.0 + feel.lift.min(vehicle.bump) / vehicle.droop + curve * pressed * pressed;
     let past = (feel.lift - vehicle.bump).max(0.0);
 
-    let closing = -feel.vel.dot(feel.normal) / feel.normal.dot(chassis.up);
+    let closes = |feel: &Feel| -feel.vel.dot(feel.normal) / feel.normal.dot(chassis.up);
+    let closing = closes(feel);
     let natural = 2.0 * (chassis.gravity / vehicle.droop).sqrt();
     let damper = if closing > 0.0 {
         // Stiffer the further in, as a desert racer's is, for landings.
@@ -905,8 +1019,22 @@ fn press(
         // A hard stop is worked from the mass the wheel really moves there, or
         // it would throw a narrow vehicle about its middle.
         let moves = chassis.mass_at(feel.at, feel.normal).min(share);
-        let back = if closing > 0.0 { 1.0 } else { STOP_BACK };
-        press += moves * (STOP * STOP * past * back + STOP_DAMP / DT * closing.max(0.0));
+        let stop = |past: f32, closing: f32| {
+            let back = if closing > 0.0 { 1.0 } else { STOP_BACK };
+            STOP * STOP * past * back + STOP_DAMP / DT * closing.max(0.0)
+        };
+        press += match across {
+            None => moves * stop(past, closing),
+            // What both do alike stops its fall. What they do apart only rolls
+            // it, which takes little: by the mass that falls, the two would throw
+            // it from one side to the other, harder each step.
+            Some(other) => {
+                let all = stop(past, closing);
+                let alike = (all + stop(other.lift - vehicle.bump, closes(other))) / 2.0;
+                let rolls = (chassis.inertia.x / (4.0 * out * out)).min(moves);
+                moves * alike + rolls * (all - alike)
+            }
+        };
     }
     press.max(0.0)
 }
@@ -970,7 +1098,8 @@ impl Tyre {
         let slip = if locked { vec2(along, across).length() } else { across.abs() };
         let best = if self.rear { handling.grip_rear } else { handling.grip_front };
         let slid = (slip / handling.slide_speed).min(1.0);
-        let most = self.press * best * (1.0 + (handling.slide - 1.0) * slid);
+        let holds = self.press.min(self.share * chassis.gravity * MOST_LOADED);
+        let most = holds * best * (1.0 + (handling.slide - 1.0) * slid);
         let counts = if locked { 1.0 } else { AHEAD_COUNTS };
         let asked = vec2(ahead * counts, side).length().max(ahead.abs());
         let cut = if asked > most { most / asked } else { 1.0 };

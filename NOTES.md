@@ -11,12 +11,20 @@ v0.3, dated today, and commits nothing. -->
 
 ## Gameplay
 
+- Every vehicle turns much tighter at speed: flat out, a circle is about half as wide as it was.
+- The dirt bike rides all the way round the loop. Hold the gas and go straight at it.
 - A thrown rider gets up off the ground, turns round and jumps back into the seat. It takes as long as before.
 
 ## Interface
 
+- The slide is on Shift now, and no longer on X. In the air Shift spins you, and it gets you back up too. On a gamepad it is still B.
+- In the loop the camera swings out to the side, so you see yourself go all the way round, and comes back behind you as you ride out.
+
 ## Fixes
 
+- The bike leans into a turn smoothly and stays there. Before, it flicked between leaning and upright, worst at high speed.
+- The quad no longer rattles from side to side and flips over on a hard landing.
+- A vehicle hung up on an edge, its wheels off the ground, is lifted off it. Before, it could be stuck there for good.
 - Riders no longer float up off the ground with their arms and legs coming apart on the way back to their vehicle.
 
 # v0.5 · 2026-12-25

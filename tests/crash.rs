@@ -175,6 +175,7 @@ fn one_who_gets_back_on_gets_up_whole_and_comes_to_the_seat_with_no_jump() {
         ] {
             let mut world = dropped(kind, 24.0, pitch, roll, vel);
             let (mut was, mut on, mut stood) = (None::<[Limb; LIMBS]>, 0, 0);
+            let mut before = Vec3::ZERO;
             for step in 0..500 {
                 steps(&mut world, Input::NONE, 1);
                 let rider = &world.seat(0).unwrap().rider;
@@ -199,8 +200,11 @@ fn one_who_gets_back_on_gets_up_whole_and_comes_to_the_seat_with_no_jump() {
                 let low = limbs.iter().map(|limb| limb.at.z).fold(f32::INFINITY, f32::min);
                 assert!(!back || low > -3.0, "{said}: a part is {low} in the ground");
                 let was = was.replace(limbs).expect("they were down");
-                let moved = (limbs[0].at - was[0].at).length();
-                assert!(moved < 9.0, "{said}: they jump by {moved}");
+                // A long way back is a fast spring, but never a sudden one.
+                let moved = limbs[0].at - was[0].at;
+                let jump = (moved - before).length();
+                assert!(jump < 3.5 && moved.length() < 12.0, "{said}: they jump by {jump}, {moved:?}");
+                before = moved;
                 if !back {
                     break;
                 }

@@ -198,15 +198,14 @@ fn the_quad_and_the_bike_fly_off_the_quarter_pipe() {
     }
 }
 
-/// The bike does not: its balance holds it up from the ground, not from the
-/// wall it is on. The truck bottoms out.
+/// The truck bottoms out.
 #[test]
-fn the_quad_and_the_buggy_go_round_the_loop() {
+fn all_but_the_truck_go_round_the_loop() {
     let start = vec2(
         -1000.0,
         LOOP_IN.y - (1000.0 + LOOP_IN.x) * trig::tan(LOOP_LEAN),
     );
-    for kind in [Kind::Quad, Kind::Buggy] {
+    for kind in [Kind::Quad, Kind::Bike, Kind::Buggy] {
         let drive = drive(
             kind,
             &[("loop", Vec3::ZERO, 0.0)],

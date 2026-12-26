@@ -130,6 +130,16 @@ pub fn ground(at: Vec2) -> f32 {
     land().height_at(at.x, at.y).unwrap_or(0.0)
 }
 
+/// Whether a place is within the loop's own ground, or above that.
+pub fn at_loop(pos: Vec3) -> bool {
+    /// Half its length and its width, without its way in and out.
+    const HALF: Vec2 = vec2(75.0, 65.0);
+    (THINGS.iter().filter(|thing| thing.name == "loop")).any(|thing| {
+        let off = Turn3::about_z(-thing.turn).apply(pos - thing.at.at_height(0.0));
+        off.x.abs() < HALF.x && off.y.abs() < HALF.y
+    })
+}
+
 impl Thing {
     /// Where its solid's origin is.
     pub fn pos(&self) -> Vec3 {
