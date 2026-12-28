@@ -22,6 +22,7 @@ pub mod challenges;
 pub mod course;
 pub mod crash;
 pub mod garage;
+pub mod keys;
 pub mod motor;
 pub mod mount;
 pub mod ride;
@@ -63,11 +64,6 @@ pub const TINT: (Color, Color) =
 
 const HUD_INK: Color = Color::hex(0xff_f4_d8);
 
-const BAR: HintBar = HintBar {
-    actions: World::ACTIONS,
-    ..HintBar::new(Rect::new(0.0, 349.0, 640.0, 11.0))
-};
-
 /// The rider's weight forward and back, on the ground and in the air.
 pub const LEAN_FORWARD: Act = Act::of(World::ACTIONS, "lean_forward");
 pub const LEAN_BACK: Act = Act::of(World::ACTIONS, "lean_back");
@@ -108,6 +104,7 @@ pub struct Tuning {
     pub crash_toss: f32,
     pub crash_least: f32,
     pub crash_most: f32,
+    pub keys: keys::Shows,
     pub tricks: tricks::Worth,
     pub quad: Handling,
     pub bike: Handling,
@@ -322,6 +319,7 @@ impl Game for World {
         self.put_back_and_follow(events);
         self.follow_tricks(events);
         self.follow_challenges(events);
+        self.follow_keys();
     }
 
     fn draw(&self, d: &mut DrawList) {
@@ -371,7 +369,7 @@ impl Game for World {
         self.draw_challenges_hud(seat, &camera, d);
         self.draw_tricks(seat, d);
         self.draw_travel(seat, d);
-        BAR.draw(&self.hints(seat), d);
+        keys::BAR.draw(&self.hints(seat), d);
     }
 
     const HEARING: f32 = motor::HEARING;
@@ -412,6 +410,7 @@ impl Game for World {
         }
         self.challenges.check(self.start.map())?;
         self.tuning.tricks.check()?;
+        self.tuning.keys.check()?;
         for (seat, player) in self.seats.iter().enumerate() {
             let tricks = player.as_ref().map_or(Ok(()), |player| player.tricks.check());
             tricks.map_err(|wrong| format!("seat {seat}: {wrong}"))?;
@@ -505,50 +504,5 @@ impl Game for World {
         let script = Script::parse_for::<World>(&script)
             .unwrap_or_else(|error| panic!("a stretch of driving is a script: {error:?}"));
         Some(Move::new(script))
-    }
-}
-
-impl World {
-    fn hints(&self, seat: usize) -> Vec<Hint> {
-        let mut hints = Vec::new();
-        if let Some(hints) = self.map_hints(seat) {
-            return BAR.fit(hints);
-        }
-        let Some(player) = self.seat(seat) else {
-            return hints;
-        };
-        if player.rider != Rider::On {
-            if matches!(player.rider, Rider::Down { .. }) {
-                hints.push(Hint::key("{slide}", "get back on"));
-            }
-            return BAR.fit(hints);
-        }
-        if player.ride.lies > 10 {
-            hints.push(Hint::key("{slide}", "get back up"));
-        } else if player.ride.air > 15 {
-            hints.push(Hint::key("^v", "lean"));
-            if player.ride.kind != Kind::Truck {
-                hints.push(Hint::key("{trick}", "trick"));
-            }
-            if self.tuning.handling(player.ride.kind).roll_turn > 0.0 {
-                hints.push(Hint::key("{trick}+<>", "roll"));
-            } else {
-                hints.push(Hint::key("{big_trick}", "big trick, each with <>^v too"));
-            }
-            hints.push(Hint::key("{slide}+<>", "spin"));
-        } else {
-            hints.push(Hint::key(buttons::A, "gas"));
-            hints.push(Hint::key("v", "brake"));
-            hints.push(Hint::key("<>", "steer"));
-            hints.push(Hint::key("{slide}", "slide"));
-            hints.push(Hint::key("{lean_back}", "lean back"));
-            hints.push(Hint::key("{lean_forward}", "forward"));
-        }
-        if self.next_kind(seat).is_some() {
-            // Before what the bar leaves out when it is full.
-            hints.insert(hints.len().min(3), Hint::key("{map}", "map"));
-            hints.push(Hint::key(buttons::START, "next vehicle"));
-        }
-        BAR.fit(hints)
     }
 }

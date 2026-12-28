@@ -525,8 +525,9 @@ fn the_combo_shows_as_it_grows_and_what_became_of_it() {
         let words = words(world, seat);
         assert!(words.iter().any(|line| line.contains(wanted)), "no {wanted:?} in {words:?}");
     };
-    shows(&world, 0, "trick");
     steps(&mut world, NONE.holding(TRICK), 2);
+    // The bar of keys, which goes by the steps.
+    shows(&world, 0, "trick");
     steps(&mut world, NONE, 28);
     steps(&mut world, UP.holding(TRICK), 2);
     steps(&mut world, NONE, 26);

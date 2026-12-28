@@ -12,6 +12,7 @@ use physics::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::crash::{self, Rider};
+use crate::keys::Keys;
 use crate::motor::{self, Motor};
 use crate::ride::{self, Controls, Kind, Ride};
 use crate::tricks::{BIG_TRICK, TRICK, Tricks};
@@ -87,6 +88,8 @@ pub struct Seat {
     pub looping: f32,
     /// Their vehicle's engine, for the ear alone.
     pub motor: Motor,
+    /// Which keys their bar shows, for the eye alone.
+    pub keys: Keys,
 }
 
 impl Seat {
@@ -106,6 +109,7 @@ impl Seat {
             view_z: ground.z + kind.vehicle().stands(),
             looping: 0.0,
             motor: Motor::default(),
+            keys: Keys::first(&tuning.keys),
         }
     }
 
@@ -313,6 +317,7 @@ impl World {
         let handling = self.tuning.handling(kind);
         player.ride = Ride::new(kind, &mut self.physics, vehicle, ground, body.turn, handling);
         player.motor = Motor::default();
+        player.keys = Keys::first(&self.tuning.keys);
         events.push(Event::Swapped { vehicle, kind });
     }
 

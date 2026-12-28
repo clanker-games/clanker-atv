@@ -13,6 +13,9 @@ v0.3, dated today, and commits nothing. -->
 
 ## Interface
 
+- The driving keys at the bottom show for the first seconds of a ride and in another vehicle, then make way for the view. They are back when you stand still or get stuck, with the keys for the map and the next vehicle.
+- The keys for tricks show only in a jump with time for one, and stay until you land. Before, they flickered at every bump.
+
 ## Fixes
 
 # v0.6 · 2026-12-26

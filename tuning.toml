@@ -19,6 +19,15 @@ crash_least = 1.2       # seconds a thrown rider is down for at least: after the
                         # they get back on once they lie still, or when asked
 crash_most = 3.0        # and at most
 
+# The bar of keys at the bottom: src/keys.rs. Times are in seconds.
+[keys]
+first = 8.0             # how long the driving keys show from the start of a ride, and
+                        # again in another vehicle or on another map
+stuck = 2.0             # they are back once a vehicle has got nowhere for this long,
+after = 2.0             # and go this long after it is on its way again
+air = 0.6               # the keys for tricks show in a jump with this long to go at
+                        # least: a shorter one is a hop, with no time for a trick
+
 # Tricks in the air and the combos they make: src/tricks.rs. Times are in seconds.
 [tricks]
 small_in = 0.2          # how long a small trick takes to its full reach, and back
