@@ -11,6 +11,14 @@ v0.3, dated today, and commits nothing. -->
 
 ## Gameplay
 
+## Interface
+
+## Fixes
+
+# v0.7 · 2026-12-29
+
+## Gameplay
+
 - Every vehicle turns tighter again, by about a third in most turns.
 - The slide takes much less off your speed, and turns you tighter than steering alone.
 - On the way out of the loop, its legs hardly get between you and the camera any more.
@@ -19,8 +27,6 @@ v0.3, dated today, and commits nothing. -->
 
 - The driving keys at the bottom show for the first seconds of a ride and in another vehicle, then make way for the view. They are back when you stand still or get stuck, with the keys for the map and the next vehicle.
 - The keys for tricks show only in a jump with time for one, and stay until you land. Before, they flickered at every bump.
-
-## Fixes
 
 # v0.6 · 2026-12-26
 
