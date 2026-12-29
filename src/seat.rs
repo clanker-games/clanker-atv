@@ -37,8 +37,9 @@ const SWINGS: f32 = 3.5;
 
 /// How long the camera takes to swing out to the side of a loop, and back.
 const LOOP_SECONDS: f32 = 0.7;
-/// How much farther off it is there, to see the loop round the vehicle.
-const LOOP_BACK: f32 = 1.4;
+/// How much farther off it is there, to see the loop round the vehicle, and yet
+/// within the loop's legs on the way out: one close by would hide everything.
+const LOOP_BACK: f32 = 1.2;
 /// A vehicle in the loop on a floor less upright than this is on its way round.
 const LOOP_FLOOR: f32 = 0.96;
 
@@ -136,7 +137,8 @@ impl Seat {
             } else if going.dot(way) > 40.0 {
                 way = (way + going.normalized()).normalized();
             }
-            let share = camera_turn * DT;
+            // Slowly at first for one flung out of a loop, as it is far out there.
+            let share = camera_turn * DT * (1.0 - self.looping);
             self.view = ride::wrapped(self.view + ride::wrapped(way.angle() - self.view) * share);
         }
         // In a loop there are no bumps, and it goes up and down fast.

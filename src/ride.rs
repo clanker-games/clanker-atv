@@ -40,8 +40,11 @@ const AHEAD_COUNTS: f32 = 0.55;
 /// this much and a landing many times it, for a step or two: with the wheels
 /// turned, all of that to the side would throw the vehicle over.
 const MOST_LOADED: f32 = 6.0;
-/// How many times faster a slide with the rear wheels locked may turn it.
-const SLIDE_TURN: f32 = 2.5;
+/// How many times faster a slide with the rear wheels dragged may turn it.
+const SLIDE_TURN: f32 = 1.7;
+/// A slide brakes with all the grip there is slower than the first of these, in
+/// units a second, and by `slide_brake` alone faster than the second.
+const SLIDES_ON: (f32, f32) = (20.0, 60.0);
 /// Where a damper gives way: pressed in faster than this, in units a second, it
 /// pushes little harder. A sharp bump is let through and a slow heave is not.
 const BLOW_OFF: f32 = 25.0;
@@ -142,6 +145,7 @@ pub struct Handling {
     pub grip_rear: f32,
     pub slide: f32,
     pub slide_speed: f32,
+    pub slide_brake: f32,
     pub bite: f32,
     pub bump_load: f32,
     pub damp_bump: f32,
@@ -181,6 +185,7 @@ impl Handling {
             ("corner", self.corner),
             ("grip_front", self.grip_front),
             ("grip_rear", self.grip_rear),
+            ("slide_brake", self.slide_brake),
             ("bite", self.bite),
             ("damp_bump", self.damp_bump),
             ("damp_droop", self.damp_droop),
@@ -1082,7 +1087,11 @@ impl Tyre {
         let braking = throttle * along < 0.0 && along.abs() > PARK_SPEED;
 
         let ahead = if locked {
-            stop(along, feel.ahead)
+            // Dragged and not held: what is left of the grip still turns it.
+            let fast = ((along.abs() - SLIDES_ON.0) / (SLIDES_ON.1 - SLIDES_ON.0)).clamp(0.0, 1.0);
+            let drags = 1.0 - (1.0 - handling.slide_brake) * fast;
+            let most = self.press * handling.grip_rear * handling.slide * drags;
+            stop(along, feel.ahead).clamp(-most, most)
         } else if braking || (throttle == 0.0 && along.abs() < PARK_SPEED) {
             let most = handling.brake * self.share;
             stop(along, feel.ahead).clamp(-most, most)
@@ -1109,9 +1118,20 @@ impl Tyre {
         } else {
             0.0
         };
+        let mut push = vec2(ahead, side) * cut;
+        if controls.slide {
+            // Sideways, all that a tyre holds by would stop it. What pushes back
+            // along the way it goes counts for less, and what turns it for all.
+            let going = vec2(along, across);
+            let speed = going.length();
+            let fast = ((speed - SLIDES_ON.0) / (SLIDES_ON.1 - SLIDES_ON.0)).clamp(0.0, 1.0);
+            let way = going * (1.0 / speed.max(1.0));
+            let back = push.dot(way).min(0.0);
+            push -= way * (back * (1.0 - handling.slide_brake) * fast);
+        }
         Grip {
-            ahead: ahead * cut,
-            side: side * cut,
+            ahead: push.x,
+            side: push.y,
             slip: slip.max(spins.abs()),
             spin: if locked { 0.0 } else { along + spins },
         }

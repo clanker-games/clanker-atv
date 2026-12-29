@@ -11,6 +11,10 @@ v0.3, dated today, and commits nothing. -->
 
 ## Gameplay
 
+- Every vehicle turns tighter again, by about a third in most turns.
+- The slide takes much less off your speed, and turns you tighter than steering alone.
+- On the way out of the loop, its legs hardly get between you and the camera any more.
+
 ## Interface
 
 - The driving keys at the bottom show for the first seconds of a ride and in another vehicle, then make way for the view. They are back when you stand still or get stuck, with the keys for the map and the next vehicle.

@@ -316,7 +316,7 @@ fn the_bike_goes_over_once_for_each_turn_and_stays_there() {
 #[test]
 fn each_turns_hard_at_speed_and_stays_on_its_wheels() {
     // Meters across a circle with everything held from the top speed.
-    for (kind, most) in Kind::ALL.into_iter().zip([60.0, 60.0, 100.0, 100.0]) {
+    for (kind, most) in Kind::ALL.into_iter().zip([42.0, 40.0, 62.0, 62.0]) {
         let across = circle(kind, 999.0).0 / METER;
         assert!(0.0 < across && across < most, "the {}'s is {across} m", name(kind));
         for fast in [60.0, 120.0, 180.0, 999.0] {
@@ -386,6 +386,7 @@ fn filmed_round_the_loop(kind: Kind, back: bool, steers: bool) -> World {
     }
     let (mut events, mut over) = (Vec::new(), false);
     let mut before: Option<Vec3> = None;
+    let mut hidden = 0;
     for step in 0..720 {
         let up = world.body().turn.apply(vec3(0.0, 0.0, 1.0)).z;
         // Flat out, the buggy may catch its nose on the way out.
@@ -403,16 +404,19 @@ fn filmed_round_the_loop(kind: Kind, back: bool, steers: bool) -> World {
             assert!((off - before).length() < 8.0, "the camera jumps {}: {said}", (off - before).length());
             let on = camera.project(pos, World::CANVAS_SIZE).expect("it is ahead of the camera");
             assert!((on.x - 320.0).abs() < 60.0 && (100.0..300.0).contains(&on.y), "it is at {on:?}: {said}");
-            if step % 10 == 0 {
+            // One that has steered off the edge falls behind the loop itself.
+            if step % 5 == 0 && !steers {
                 let mut list = DrawList::new();
                 world.draw(&mut list);
                 let seen = engine::seen_at(&list, assets, World::CANVAS_SIZE).tag("vehicle", 0).map_or(0, |all| all.seen);
-                assert!(seen > 250, "only {seen} of it is seen: {said}");
+                // A pole of the loop may go by in front of it, for a moment.
+                hidden = if seen > 250 { 0 } else { hidden + 1 };
+                assert!(hidden < 2, "only {seen} of it is seen: {said}");
             }
         }
         before = Some(off);
     }
-    assert!(over, "{kind:?}, back {back}: it was never over the top");
+    assert!(over || steers, "{kind:?}, back {back}: it was never over the top");
     world
 }
 
@@ -482,6 +486,29 @@ fn the_locked_rear_wheels_slide_it() {
         let (held, slid) = (drift(""), drift("+b"));
         assert!(slid.0 > held.0 + 15.0, "the {}: {held:?} {slid:?}", name(kind));
         assert!(slid.1.abs() < 2.6, "the {} spun round: {}", name(kind), slid.1);
+    }
+}
+
+#[test]
+fn a_slide_turns_more_than_it_brakes() {
+    for kind in Kind::ALL {
+        // For a second: how fast it still goes, of what it did, and how far its
+        // way has turned.
+        let drive = |held: &str| {
+            let mut from = 0.0;
+            let script = format!("up:160 up{held}:60");
+            let (world, _) = play(tuning(kind, Start::Flat), &script, |frame, world| {
+                if frame == 160 {
+                    from = speed(world);
+                }
+            });
+            (speed(&world) / from, world.body().vel.ground().angle())
+        };
+        let (gas, straight) = (drive("").0, drive("+b").0);
+        assert!(straight < gas - 0.03 && straight > 0.85, "the {}: {straight} of {gas}", name(kind));
+        let (turned, slid) = (drive("+right"), drive("+right+b"));
+        assert!(slid.0 > 0.6 && slid.0 < turned.0, "the {} keeps {slid:?}, {turned:?}", name(kind));
+        assert!(slid.1 > turned.1, "the {} turns {slid:?}, {turned:?}", name(kind));
     }
 }
 

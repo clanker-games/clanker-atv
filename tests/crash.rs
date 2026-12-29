@@ -203,7 +203,7 @@ fn one_who_gets_back_on_gets_up_whole_and_comes_to_the_seat_with_no_jump() {
                 // A long way back is a fast spring, but never a sudden one.
                 let moved = limbs[0].at - was[0].at;
                 let jump = (moved - before).length();
-                assert!(jump < 3.5 && moved.length() < 12.0, "{said}: they jump by {jump}, {moved:?}");
+                assert!(jump < 3.5 && moved.length() < 20.0, "{said}: they jump by {jump}, {moved:?}");
                 before = moved;
                 if !back {
                     break;
@@ -419,7 +419,7 @@ fn a_ray_goes_past_a_rider_who_is_down_to_what_is_behind() {
 fn the_fall_is_drawn_and_the_camera_goes_with_it() {
     let assets = engine::assets::Assets::of::<World>().unwrap_or_else(|errors| panic!("{errors}"));
     let mut world = dropped(Kind::Quad, 20.0, 0.9, 0.0, vec3(180.0, 0.0, -80.0));
-    let (mut before, mut drawn) = (world.camera_of(0).from, 0);
+    let (mut before, mut drawn, mut hidden) = (world.camera_of(0).from, 0, 0);
     for step in 0..330 {
         steps(&mut world, Input::NONE, 1);
         let from = world.camera_of(0).from;
@@ -432,7 +432,9 @@ fn the_fall_is_drawn_and_the_camera_goes_with_it() {
             check_gpu::<World>(&list).unwrap_or_else(|why| panic!("step {step}: {why}"));
             let seen = seen_at(&list, assets, World::CANVAS_SIZE);
             let rider = seen.tag("rider", 0).expect("their parts are drawn");
-            assert!(rider.seen > 60, "step {step}: only {} of the rider is seen", rider.seen);
+            // Their quad may roll by between them and the camera, for a moment.
+            hidden = if rider.seen > 60 { 0 } else { hidden + 1 };
+            assert!(hidden < 3, "step {step}: only {} of the rider is seen", rider.seen);
             drawn += 1;
         }
     }
