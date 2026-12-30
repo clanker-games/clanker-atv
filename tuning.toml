@@ -88,7 +88,11 @@ roll = 400.0            # once over, the buggy and the truck
 # land_speed      the hardest into the ground, in units a second, before the rider
 #                 is thrown. Each leaves less room for the other: a landing at
 #                 0.7 of both is the edge. 0 in either never throws, strapped in
+# land_firm       softer into the ground than this, in units a second, the angle
+#                 counts for less, down to nothing at 0: a hop over a bump
 # balance         how firmly a rider holds it up, radians a second; 0 on four wheels
+# catch           how hard its rider leans against a tip while some of its wheels are
+#                 up, radians a second squared at most; 0 not at all
 # steady          how firmly it turns only as its front wheels point, a second
 
 [quad]
@@ -123,7 +127,9 @@ spin_turn = 5.2
 roll_turn = 0.0
 land_angle = 0.65
 land_speed = 150.0
+land_firm = 90.0
 balance = 0.0
+catch = 30.0
 steady = 3.0
 
 [bike]
@@ -158,7 +164,9 @@ spin_turn = 5.8
 roll_turn = 0.0
 land_angle = 0.65
 land_speed = 160.0
+land_firm = 90.0
 balance = 12.0
+catch = 0.0
 steady = 8.0
 
 [buggy]
@@ -193,7 +201,9 @@ spin_turn = 3.8
 roll_turn = 4.6
 land_angle = 0.0
 land_speed = 0.0
+land_firm = 0.0
 balance = 0.0
+catch = 0.0
 steady = 8.0
 
 [truck]
@@ -228,5 +238,7 @@ spin_turn = 2.8
 roll_turn = 3.6
 land_angle = 0.0
 land_speed = 0.0
+land_firm = 0.0
 balance = 0.0
+catch = 0.0
 steady = 3.0
