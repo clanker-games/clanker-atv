@@ -23,7 +23,7 @@ pub const STEPS: f32 = 4.0;
 
 /// The level of the sand's main tone, of a road's dirt and of level rock: a
 /// place along a ramp, 0 its darkest color.
-const SAND: f32 = 3.0;
+const SAND: f32 = 2.5;
 const DIRT: f32 = 1.55;
 const ROCK: f32 = 2.45;
 /// The sand lying against a cliff, stained by what falls from it.
@@ -39,11 +39,6 @@ const TURNED: f32 = 0.1;
 const APART: f32 = 0.5;
 /// How far one upright face of a buttress is from the next.
 const FACETS: f32 = 0.42;
-
-/// How many times steeper than it is the ground is shaded, and how many steps
-/// the light then counts for.
-const STEEPER: f32 = 5.5;
-const SLOPES: f32 = 1.35;
 
 /// The least of the sky's dark at the foot of things, and the most.
 const SKY: f32 = 1.7;
@@ -66,41 +61,27 @@ struct Tri {
     half: usize,
     /// Its middle.
     at: Vec2,
-    /// Its slope as drawn, and the one it is shaded by: as the function has it, before whole
-    /// units, and half of it the whole cell's, or a cell's two triangles are tiles.
+    /// Its slope as drawn.
     real: Vec2,
-    slope: Vec2,
 }
 
 impl Tri {
     fn of(ground: &Ground, cell: (usize, usize), half: usize) -> Tri {
         let (i, j) = cell;
-        let whole = ground.slope(i, j, 0, false) + ground.slope(i, j, 1, false);
         let (u, v) = if half == 0 { (2.0, 1.0) } else { (1.0, 2.0) };
         Tri {
             cell,
             half,
             at: vec2(i as f32 + u / 3.0, j as f32 + v / 3.0) * CELL as f32,
             real: ground.slope(i, j, half, true),
-            slope: ground.slope(i, j, half, false) * 0.5 + whole * 0.25,
         }
     }
 }
 
-/// Long low waves the wind leaves over the open sand, ten cells from one to the next, stronger
-/// here and fainter there. Shorter ones are a cell light and a cell dark: square tiles.
-fn swept(at: Vec2) -> f32 {
-    let along = at.x * 0.86 + at.y * 0.51 + shape::rolling(at, 260.0, 55) * 150.0;
-    let there = 0.5 + 0.5 * shape::ease(0.3, 0.7, shape::rolling(at, 340.0, 56));
-    engine::trig::sin(along * std::f32::consts::TAU / 200.0) * 0.22 * there
-}
-
-/// How much lighter or darker a place is than its kind's main tone, all of it broad: over 25
-/// cells and 10. What changes from one cell to the next draws the cells.
+/// How much lighter or darker a place is than its kind's main tone: broad, over 25 cells, and
+/// faint. A patch of another tone reads as a rise or a dip that is not there.
 fn drift(at: Vec2) -> f32 {
-    (shape::rolling(at, 520.0, 11) - 0.5) * 0.75
-        + (shape::rolling(at, 210.0, 12) - 0.5) * 0.45
-        + swept(at)
+    (shape::rolling(at, 520.0, 11) - 0.5) * 0.4
 }
 
 /// Each cell's number, the mean of it and those round it that are ground: twice over the
@@ -132,31 +113,64 @@ fn calmed(ground: &Ground, reach: usize, mut of: Vec<f32>) -> Vec<f32> {
     of
 }
 
-/// What the light and the lie of the ground add on a triangle. Where the ground is all but
-/// level it is the calm mean of the ground about it, and on a dune's side its own.
-fn slopes(ground: &Ground, tri: &Tri) -> f32 {
-    static CALM: OnceLock<Vec<f32>> = OnceLock::new();
-    let calm = CALM.get_or_init(|| {
-        let cells = shape::CELLS as usize;
-        let own = |at: usize| {
-            let of = |half| own_slopes(ground, &Tri::of(ground, (at % cells, at / cells), half));
-            (of(0).clamp(-1.5, 0.6) + of(1).clamp(-1.5, 0.6)) * 0.5
-        };
-        calmed(ground, 2, (0..cells * cells).map(own).collect())
-    });
-    let calm = calm[tri.cell.1 * shape::CELLS as usize + tri.cell.0];
-    mix(
-        calm,
-        own_slopes(ground, tri),
-        shape::ease(0.09, 0.26, tri.slope.length()),
-    )
+/// `at` brought in under 1 either way, half of it at `half`.
+fn soft(at: f32, half: f32) -> f32 {
+    at / (at.abs() + half)
 }
 
-/// The same for the triangle alone.
-fn own_slopes(ground: &Ground, tri: &Tri) -> f32 {
-    let steep = tri.slope * STEEPER;
-    let crest = (ground.above(tri.cell.0, tri.cell.1) / 9.0).clamp(-1.0, 1.0) * 0.42;
-    (lit(steep.x, steep.y) - lit(0.0, 0.0)) * SLOPES + crest
+/// What the light and the lie of the ground add at each corner, in steps: what a driver
+/// tells a dip or a rise by before they are on it. A slope of a tenth is nothing to the
+/// scene's own light, and throws a vehicle at speed, so it is drawn as a low sun would.
+fn relief(ground: &Ground) -> &'static [f32] {
+    static RELIEF: OnceLock<Vec<f32>> = OnceLock::new();
+    const SIDE: usize = shape::CELLS as usize + 1;
+    /// How many cells about a corner are the hillside it is on.
+    const HILLSIDE: usize = 3;
+    RELIEF.get_or_init(|| {
+        let toward = LIGHT.ground().normalized();
+        let across = vec2(-toward.y, toward.x);
+        let lies: Vec<(Vec2, f32)> = (0..SIDE * SIDE)
+            .map(|at| ground.lie(at % SIDE, at / SIDE))
+            .collect();
+        (0..SIDE * SIDE)
+            .map(|at| {
+                let (i, j) = (at % SIDE, at / SIDE);
+                let (mut hillside, mut count) = (Vec2::ZERO, 0.0);
+                for b in j.saturating_sub(HILLSIDE)..(j + HILLSIDE + 1).min(SIDE) {
+                    for a in i.saturating_sub(HILLSIDE)..(i + HILLSIDE + 1).min(SIDE) {
+                        hillside += lies[b * SIDE + a].0;
+                        count += 1.0;
+                    }
+                }
+                let hillside = hillside / count;
+                let (slope, over) = lies[at];
+                // The hillside is one side of it light and one dark, softly, and what bends
+                // on it more, or a bump on a slope is lost in the slope's own shade.
+                soft(-hillside.dot(toward), 0.2) * 1.0
+                    + soft((hillside - slope).dot(toward), 0.1) * 1.9
+                    // What lies along the light has no light side and no dark one: it is
+                    // darker as it is steep, and its crest is light and its hollow dark.
+                    - soft(slope.dot(across).abs(), 0.12) * 0.7
+                    + soft(over, 0.8) * 1.0
+            })
+            .collect()
+    })
+}
+
+/// The same at the three corners of a cell's first triangle or its second.
+fn reliefs(ground: &Ground, (i, j): (usize, usize), half: usize) -> [f32; 3] {
+    let three = if half == 0 {
+        [(0, 0), (1, 0), (1, 1)]
+    } else {
+        [(0, 0), (1, 1), (0, 1)]
+    };
+    let side = shape::CELLS as usize + 1;
+    three.map(|(a, b)| relief(ground)[(j + b) * side + i + a])
+}
+
+/// The same for the whole triangle.
+fn slopes(ground: &Ground, tri: &Tri) -> f32 {
+    reliefs(ground, tri.cell, tri.half).iter().sum::<f32>() / 3.0
 }
 
 /// Ground worn down by wheels where there is no road, softly: a line, half its
@@ -197,13 +211,20 @@ pub fn worn(at: Vec2) -> f32 {
     most
 }
 
-/// The level of sand with no road by it.
+/// The level of sand that lies on a cliff, with no road by it: no lighter than the darkest of
+/// the ground it goes on from.
 fn open_sand(ground: &Ground, tri: &Tri) -> f32 {
-    // The dark side of a dune by a road keeps lighter than the road.
+    let corners = reliefs(ground, tri.cell, tri.half);
+    sand_of(ground, tri, corners.into_iter().fold(0.0, f32::min))
+}
+
+/// The level of sand with no road by it, where the lie of the ground adds `slopes`.
+fn sand_of(ground: &Ground, tri: &Tri, slopes: f32) -> f32 {
     let foot = (ground.foot(tri.at) * 1.5).min(1.0);
-    let slopes = slopes(ground, tri).clamp(-1.5, 0.6) * mix(1.0, 0.2, foot);
+    let slopes = slopes * mix(1.0, 0.2, foot);
+    // The dark side of a dune by a road keeps lighter than the road.
     let dark = mix(
-        0.45,
+        0.5,
         1.0,
         shape::ease(10.0, 110.0, -shape::road_edge(tri.at)),
     );
@@ -211,27 +232,29 @@ fn open_sand(ground: &Ground, tri: &Tri) -> f32 {
     bright(mix(sand - worn(tri.at), SCREE + drift(tri.at) * 0.5, foot))
 }
 
-/// A level of sand, the lightest of it brought in softly under the most its key has where it
-/// lies level: cut off there, the bright places would be flat patches with an edge.
+/// A level of sand, the lightest of it brought in softly: cut off at the end of its ramp, the
+/// bright places would be flat patches with an edge.
 fn bright(level: f32) -> f32 {
-    const FROM: f32 = 2.5;
-    const ROOM: f32 = 0.5;
+    const FROM: f32 = 2.8;
+    const ROOM: f32 = 1.1;
     let over = (level - FROM).max(0.0);
-    level.min(FROM) + ROOM * over / (ROOM + over)
+    (level.min(FROM) + ROOM * over / (ROOM + over)).max(0.8)
 }
 
-/// The level a triangle of `ground` is to be drawn at, before what hides it.
-fn level(ground: &Ground, tri: &Tri, kind: Kind) -> f32 {
-    if kind == Kind::Rock {
-        return ROCK + drift(tri.at) + slopes(ground, tri).clamp(-0.8, 0.5);
-    }
-    let sand = open_sand(ground, tri);
-    let (dirt, beside) = sides_of_a_road(ground, tri);
-    // Where a road's edge crosses it, it is what most of it is, and the rest is laid on it.
-    match ground.road(tri.at, tri.half) {
-        0.0 => sand + bank(tri.at),
-        share if share < 0.5 => beside,
-        _ => dirt,
+/// The level a triangle of level rock is to be drawn at, before what hides it.
+fn level_rock(ground: &Ground, tri: &Tri) -> f32 {
+    ROCK + drift(tri.at) + slopes(ground, tri).clamp(-0.8, 0.5)
+}
+
+/// The same for a triangle of sand or of a road, where the lie of the ground adds `slopes`.
+fn level(ground: &Ground, tri: &Tri, kind: Kind, slopes: f32) -> f32 {
+    /// How much of what the light adds shows on a road's dirt, which is darker.
+    const ON_DIRT: f32 = 0.8;
+    let sand = sand_of(ground, tri, slopes);
+    if kind == Kind::Road {
+        DIRT + (sand - SAND) * ON_DIRT
+    } else {
+        sand + bank(tri.at)
     }
 }
 
@@ -350,12 +373,6 @@ fn steep_sand(up: Vec3, wants: f32, sun: u16) -> (char, [i32; 2]) {
 fn bank(at: Vec2) -> f32 {
     let off = -shape::road_edge(at);
     0.28 * shape::ease(-10.0, 0.0, off) * shape::ease(34.0, 12.0, off)
-}
-
-/// The levels of a road's dirt and of the sand beside it, on one triangle.
-fn sides_of_a_road(ground: &Ground, tri: &Tri) -> (f32, f32) {
-    let sand = open_sand(ground, tri);
-    (DIRT + (sand - SAND) * 0.3, sand + bank(tri.at))
 }
 
 /// Every triangle's level, piece by piece as the engine cuts the land.
@@ -494,6 +511,15 @@ fn part_of(larger: &[Vec3], shape: &[Vec3; 3], side: impl Fn(Vec3) -> f32) -> Ve
     cut(larger, |at| (at - a).dot(out) * way)
 }
 
+/// What `corners` of a triangle come to at a place on it.
+fn across_a_cell(shape: &[Vec3; 3], corners: &[f32; 3], at: Vec2) -> f32 {
+    let [a, b, c] = shape.map(Vec3::ground);
+    let turn = |b: Vec2, c: Vec2| b.x * c.y - b.y * c.x;
+    let whole = turn(b - a, c - a);
+    let (v, w) = (turn(at - a, c - a) / whole, turn(b - a, at - a) / whole);
+    corners[0] * (1.0 - v - w) + corners[1] * v + corners[2] * w
+}
+
 /// The part of a flat shape where `side` is 0 or more.
 fn cut(shape: &[Vec3], side: impl Fn(Vec3) -> f32) -> Vec<Vec3> {
     let mut out = Vec::new();
@@ -600,8 +626,9 @@ fn wider(shape: &[Vec3; 3], by: f32) -> [Vec3; 3] {
         shape[k] + (one + other) * (by / sharp)
     })
 }
-/// By how much on a cliff, and on the ground, where what is laid on it lies closer.
-const WIDER: [f32; 2] = [1.1, 0.8];
+/// By how much on a cliff, on the ground, where what is laid on it lies closer, and for the
+/// ground's own shades, which are near each other's.
+const WIDER: [f32; 3] = [1.1, 0.8, 0.35];
 
 /// How thick a flat shape is across its longest way.
 fn thin(shape: &[Vec3]) -> f32 {
@@ -631,6 +658,8 @@ struct Trim {
     cliff: Option<Vec2>,
     /// Whether they are triangles of the land itself, which lie right on it.
     flush: bool,
+    /// Whether they are the ground's own shades, which roads and tracks lie on.
+    under: bool,
     /// The slope of the ground it lies on and the height of that at (0, 0), where the
     /// slope is gentle: its corners are then brought to half units on that plane, which no
     /// eye tells and which makes the file a fifth smaller.
@@ -676,7 +705,7 @@ impl Trim {
                     // No more than it takes: under what stands off level ground, one sees.
                     corner + out * (LIFT * mix(2.5, 1.0, shape::ease(0.6, 0.9, out.z)))
                 }
-                None => corner + vec3(0.0, 0.0, LIFT),
+                None => corner + vec3(0.0, 0.0, if self.under { LIFT } else { OVER }),
             };
             let key = [corner.x, corner.y, corner.z].map(|v| (v * 10.0).round() as i32);
             let id = self
@@ -826,8 +855,63 @@ fn stones(look: &mut Look) {
     }
 }
 
-/// How far off the ground the trim lies.
+/// How far off the ground the trim lies, and how far what lies on that does.
 const LIFT: f32 = 0.12;
+const OVER: f32 = 0.24;
+
+/// How far apart in steps the shades are that a triangle is cut into, and how far apart its
+/// corners' are for it to be. Whole, a row of them along a crest would be a saw of light and
+/// dark: cut, the shade's edge is a line that goes on from one to the next.
+const SHADES: f32 = 0.55;
+const CUT: f32 = 1.2;
+
+/// How far apart the ground's relief is over a triangle's corners.
+fn spread(ground: &Ground, i: usize, j: usize, half: usize) -> f32 {
+    let of = reliefs(ground, (i, j), half);
+    of.iter().fold(f32::NEG_INFINITY, |a, &b| a.max(b))
+        - of.iter().fold(f32::INFINITY, |a, &b| a.min(b))
+}
+
+/// The shades a triangle of sand or a road is cut into, the first the one of its middle: each
+/// one's number of [`SHADES`]. None where it is drawn whole.
+fn shades_of(ground: &Ground, tri: &Tri) -> Vec<i32> {
+    let (i, j) = tri.cell;
+    let own = spread(ground, i, j, tri.half);
+    // The three it has a side with. A line that stops at once is a stray corner of shade, so
+    // one is not cut alone, and next to a cut one a lesser spread is enough.
+    let last = shape::CELLS as usize - 1;
+    let beside = if tri.half == 0 {
+        [
+            (i, j, 1),
+            (i, j.saturating_sub(1), 1),
+            ((i + 1).min(last), j, 1),
+        ]
+    } else {
+        [
+            (i, j, 0),
+            (i, (j + 1).min(last), 0),
+            (i.saturating_sub(1), j, 0),
+        ]
+    };
+    let beside = beside.map(|(i, j, half)| spread(ground, i, j, half));
+    let next_to = |least: f32| beside.iter().any(|&one| one > least);
+    // By a road one is the last of its row, with nothing past it to go on into.
+    let by_a_road = shape::road_edge(tri.at).abs() < 24.0;
+    let cut = own > CUT && next_to(CUT * 0.5)
+        || own > CUT * 0.5 && next_to(CUT)
+        || own > CUT * 0.4 && by_a_road;
+    if !cut || ground.foot(tri.at) > 0.3 {
+        return Vec::new();
+    }
+    let of = |relief: f32| (relief / SHADES).round() as i32;
+    let corners = reliefs(ground, tri.cell, tri.half).map(of);
+    let [a, b, c] = corners;
+    let middle = of(slopes(ground, tri));
+    let mut all: Vec<i32> = (a.min(b).min(c)..=a.max(b).max(c)).collect();
+    all.retain(|&one| one != middle);
+    all.insert(0, middle);
+    all
+}
 
 /// Both files, whole.
 pub fn files() -> Result<Look, String> {
@@ -961,7 +1045,6 @@ pub fn files() -> Result<Look, String> {
                     // Sand against its foot, but not on the ledge of the walls' first cliff. It
                     // goes on a little under the ground before it, so no rock shows between.
                     let before = Tri {
-                        slope: Vec2::ZERO,
                         real: Vec2::ZERO,
                         ..*tri
                     };
@@ -994,9 +1077,29 @@ pub fn files() -> Result<Look, String> {
             trim.cliff = None;
             trim.plane = Some((tri.real, shape[0].z - tri.real.dot(shape[0].ground())));
             let kind = base;
-            let wants = level(ground, tri, kind) - hidden;
-            let _ = write!(look.baked, " {} 0", number(kind, tri.real, wants));
             let cliff = ground.kind(i, j) == Kind::Cliff;
+            // Of sand or of a road: where a road's edge crosses it, it is what most of it is,
+            // and the rest is laid on it.
+            let ground_kind = if ground.road(tri.at, tri.half) < 0.5 {
+                Kind::Sand
+            } else {
+                Kind::Road
+            };
+            let shades = if cliff || kind != Kind::Sand {
+                Vec::new()
+            } else {
+                shades_of(ground, tri)
+            };
+            let slopes_of = |shade: Option<i32>| match shade {
+                Some(shade) => shade as f32 * SHADES,
+                None => slopes(ground, tri),
+            };
+            let wants = if kind == Kind::Rock {
+                level_rock(ground, tri)
+            } else {
+                level(ground, tri, ground_kind, slopes_of(shades.first().copied()))
+            } - hidden;
+            let _ = write!(look.baked, " {} 0", number(kind, tri.real, wants));
             if let (true, Some(part)) = (
                 cliff && !before_a_cliff(tri.real, &shape)
                     || kind == Kind::Sand && tri.real.length() > GENTLE,
@@ -1018,7 +1121,8 @@ pub fn files() -> Result<Look, String> {
                     let at = place(at);
                     foot(at) + dusty(at)
                 };
-                let (key, light) = steep_sand(rises, DUST + drift(tri.at) * 0.4, sun);
+                let dusted = (DUST + drift(tri.at) * 0.4).min(open_sand(ground, tri) - hidden);
+                let (key, light) = steep_sand(rises, dusted, sun);
                 trim.add_key(&cut(&bare, dust), key, light, 256);
                 bare_rock(&mut trim, &cut(&bare, |at| -dust(at)), part);
                 continue;
@@ -1027,7 +1131,46 @@ pub fn files() -> Result<Look, String> {
                 continue;
             }
             let larger = wider(&shape, WIDER[1]);
+            let little = wider(&shape, WIDER[2]);
             let on = |corner: Vec3| shape::road_edge(corner.ground() + first);
+            let sides = shape.map(|corner| on(corner) >= 0.0);
+            let crossed = sides != [true; 3] && sides != [false; 3];
+            // Its parts: each of its shades, of a road and of the sand beside that.
+            let corners = reliefs(ground, tri.cell, tri.half);
+            let relief = |at: Vec3| across_a_cell(&shape, &corners, at.ground());
+            let mut parts: Vec<(Vec<Vec3>, Kind, f32)> = Vec::new();
+            let each = (0..shades.len().max(1)).map(|at| shades.get(at).copied());
+            for (at, shade) in each.enumerate() {
+                let slopes = slopes_of(shade);
+                let mut whole = if crossed { larger } else { little }.to_vec();
+                if shade.is_some() {
+                    whole = part_of(&whole, &shape, |at| relief(at) - slopes + SHADES * 0.5);
+                    whole = part_of(&whole, &shape, |at| slopes + SHADES * 0.5 - relief(at));
+                }
+                for kind in [Kind::Sand, Kind::Road] {
+                    let side = if kind == Kind::Road { 1.0 } else { -1.0 };
+                    if !crossed && kind != ground_kind {
+                        continue;
+                    }
+                    let part = if crossed {
+                        part_of(&whole, &shape, |at| on(at) * side)
+                    } else {
+                        whole.clone()
+                    };
+                    let wants = level(ground, tri, kind, slopes) - hidden;
+                    // The first of its own kind is the triangle itself.
+                    if at > 0 || kind != ground_kind {
+                        // Over a crest one sees a hair of its other side, which the light is
+                        // under: as light as it can be, or it is a dark line along the crest.
+                        let under = (wants, 1.0 / LIGHT.length());
+                        let under = alike(kind, kind.place(), rises * -1.0, under).0;
+                        trim.under = true;
+                        trim.add_two(&part, kind, [number(kind, tri.real, wants), under], sun);
+                        trim.under = false;
+                    }
+                    parts.push((part, kind, wants));
+                }
+            }
             let edge = shape::road_edge(tri.at);
             // The wheels' tracks, on the roads and off them.
             let ends = |at: Vec2| {
@@ -1036,7 +1179,7 @@ pub fn files() -> Result<Look, String> {
                     .fold(at.distance(super::MIDDLE) - 50.0, f32::min);
                 shape::ease(48.0, 160.0, joint)
             };
-            let mut wheels = |way: &[Vec2], salt, wide, wanders, kind, wants| {
+            let mut wheels = |way: &[Vec2], salt, wide, wanders, kind, darker| {
                 if shape::beside(tri.at, way).abs() > 45.0 {
                     return;
                 }
@@ -1052,50 +1195,33 @@ pub fn files() -> Result<Look, String> {
                         let (off, half) = track(at, way, side, salt, wide, wanders);
                         (off, half - wide * 1.2 * (1.0 - left))
                     };
-                    let over = part_of(&larger, &shape, |at| {
-                        let (off, wide) = across(at);
-                        wide + off
-                    });
-                    let both = part_of(&over, &shape, |at| {
-                        let (off, wide) = across(at);
-                        wide - off
-                    });
-                    trim.add(&both, kind, number(kind, tri.real, wants), sun);
-                }
-            };
-            if edge > -14.0 {
-                let wants = level(ground, tri, Kind::Road) - hidden - 0.26;
-                let from = tri.at.distance(super::MIDDLE);
-                if edge > 14.0 {
-                    wheels(shape::ring(), 71, 2.1, 26.0, Kind::Road, wants);
-                    wheels(hills::track(), 171, 2.1, 20.0, Kind::Road, wants);
-                    for (index, (from_at, to)) in (0..).zip(shape::spokes()) {
-                        if from > 110.0 {
-                            wheels(&[from_at, to], 81 + index * 5, 2.1, 26.0, Kind::Road, wants);
+                    for (part, of, wants) in &parts {
+                        if *of != kind {
+                            continue;
                         }
+                        let over = part_of(part, &shape, |at| {
+                            let (off, wide) = across(at);
+                            wide + off
+                        });
+                        let both = part_of(&over, &shape, |at| {
+                            let (off, wide) = across(at);
+                            wide - off
+                        });
+                        trim.add(&both, kind, number(kind, tri.real, wants - darker), sun);
                     }
                 }
-            } else if ground.cliff(tri.at) > 1.0 {
-                for (index, way) in (0..).zip(trails()) {
-                    wheels(way, 101 + index * 5, 1.7, 14.0, Kind::Sand, wants - 0.24);
+            };
+            if edge > 14.0 {
+                wheels(shape::ring(), 71, 2.1, 26.0, Kind::Road, 0.26);
+                wheels(hills::track(), 171, 2.1, 20.0, Kind::Road, 0.26);
+                for (index, (from, to)) in (0..).zip(shape::spokes()) {
+                    if tri.at.distance(super::MIDDLE) > 110.0 {
+                        wheels(&[from, to], 81 + index * 5, 2.1, 26.0, Kind::Road, 0.26);
+                    }
                 }
-            }
-            let sides = shape.map(|corner| on(corner) >= 0.0);
-            if sides != [true; 3] && sides != [false; 3] {
-                let (dirt, sand) = sides_of_a_road(ground, tri);
-                let light = |kind, wants: f32| number(kind, tri.real, wants - hidden);
-                // What there is less of: the rest is the triangle itself.
-                if ground.road(tri.at, tri.half) < 0.5 {
-                    let road = part_of(&larger, &shape, on);
-                    trim.add(&road, Kind::Road, light(Kind::Road, dirt), sun);
-                } else {
-                    let sand = light(Kind::Sand, sand);
-                    trim.add(
-                        &part_of(&larger, &shape, |at| -on(at)),
-                        Kind::Sand,
-                        sand,
-                        sun,
-                    );
+            } else if edge <= -14.0 && ground.cliff(tri.at) > 1.0 {
+                for (index, way) in (0..).zip(trails()) {
+                    wheels(way, 101 + index * 5, 1.7, 14.0, Kind::Sand, 0.24);
                 }
             }
         }

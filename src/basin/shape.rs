@@ -393,8 +393,8 @@ impl Kind {
     /// Its palette key.
     pub fn key(self) -> char {
         match self {
-            Kind::Sand => 'c',
-            Kind::Road => 'b',
+            // A road's dirt is the sand's own color, lowered, so it takes the light alike.
+            Kind::Sand | Kind::Road => 'd',
             Kind::Rock => 'N',
             Kind::Cliff => 'M',
         }
@@ -403,9 +403,8 @@ impl Kind {
     /// Its key's place along its ramp.
     pub fn place(self) -> u8 {
         match self {
-            Kind::Sand | Kind::Cliff => 2,
-            Kind::Road => 1,
-            Kind::Rock => 3,
+            Kind::Cliff => 2,
+            Kind::Sand | Kind::Road | Kind::Rock => 3,
         }
     }
 
@@ -470,6 +469,8 @@ fn blurred(of: &[f32]) -> Vec<f32> {
         .collect()
 }
 
+/// The most the ground rises from a corner to the next and is a bank, not a cliff.
+const BANK: f32 = 14.0;
 /// A cell whose corners differ by more than this is a cliff.
 const SHEER: i32 = 24;
 
@@ -857,6 +858,31 @@ impl Ground {
         let at = j * SIDE + i;
         (self.above[at] + self.above[at + 1] + self.above[at + SIDE] + self.above[at + SIDE + 1])
             / 4.0
+    }
+
+    /// The lie of the ground at a corner: its slope, and how much higher it is than the
+    /// ground two cells about it. Both are of the ground a little smoothed, so they change
+    /// from cell to cell as it does and not by halves of a cell, and what is over a cliff or
+    /// under one counts as level with it.
+    pub fn lie(&self, i: usize, j: usize) -> (Vec2, f32) {
+        let here = self.fine[j * SIDE + i];
+        let high = |a_off: i32, b_off: i32| {
+            let (a, b) = (i as i32 + a_off, j as i32 + b_off);
+            let at = b.clamp(0, CELLS) as usize * SIDE + a.clamp(0, CELLS) as usize;
+            let steps = a_off.abs().max(b_off.abs()) as f32;
+            if (self.fine[at] - here).abs() > BANK * steps {
+                here
+            } else {
+                self.fine[at]
+            }
+        };
+        let part = |a: i32, b: i32| (high(a, b - 1) + high(a, b) * 2.0 + high(a, b + 1)) / 4.0;
+        let turned = |a: i32, b: i32| (high(b - 1, a) + high(b, a) * 2.0 + high(b + 1, a)) / 4.0;
+        let slope = vec2(part(1, 0) - part(-1, 0), turned(1, 0) - turned(-1, 0));
+        let near = (-1..=1).map(|a| part(a, 0) * if a == 0 { 0.5 } else { 0.25 });
+        let round = (-2..=2).flat_map(|a| (-2..=2).map(move |b| (a, b)));
+        let round = round.map(|(a, b)| high(a, b)).sum::<f32>() / 25.0;
+        (slope / (2 * CELL) as f32, near.sum::<f32>() - round)
     }
 
     /// The slope of a cell's first triangle or its second.

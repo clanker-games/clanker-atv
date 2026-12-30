@@ -293,13 +293,19 @@ fn sand_against_a_cliff_is_no_lighter_than_the_sand_before_it() {
                 .filter(|&(.., area)| area > 12.0);
             for (at, up, _) in sand {
                 let at = piece.at + at;
-                // The side of a bank far from any cliff has what light it faces.
-                if shape::Ground::get().cliff(at.ground()) > 2.0 {
+                // Open ground, with what hangs a hair over a cliff from it, and the side of a
+                // bank far from any cliff have what light they face.
+                let ground = shape::Ground::get();
+                let on_a_cliff = [(0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)].iter().all(|off| {
+                    let [i, j] = [at.x + off.0, at.y + off.1].map(|at| (at / shape::CELL as f32) as usize);
+                    ground.kind(i, j) == shape::Kind::Cliff
+                });
+                if !on_a_cliff || ground.cliff(at.ground()) > 2.0 {
                     continue;
                 }
                 let Some((steep, _)) = sand_seen_at(index, at, at + up * 12.0) else { continue };
                 // The first level sand out from it, on the same piece.
-                let out = shape::Ground::get().out(at.ground()).ground();
+                let out = ground.out(at.ground()).ground();
                 if out.length() < 0.25 {
                     continue;
                 }
@@ -320,7 +326,7 @@ fn sand_against_a_cliff_is_no_lighter_than_the_sand_before_it() {
             }
         }
     }
-    assert!(tried > 1000, "only {tried} places had sand on both sides");
+    assert!(tried > 750, "only {tried} places had sand on both sides");
     assert!(lighter.is_empty(), "{} of {tried} places: {lighter:?}", lighter.len());
 }
 
