@@ -15,6 +15,9 @@ v0.3, dated today, and commits nothing. -->
 
 ## Fixes
 
+- A small bump no longer throws you off the quad or the dirt bike. How crooked you come down counts for less the softer you land, and a hard, crooked landing still throws you.
+- The quad no longer flips over when a bump catches one side of it in a turn. Its rider leans against the tip, and only a hard hit takes it over.
+
 # v0.7 · 2026-12-29
 
 ## Gameplay

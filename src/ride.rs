@@ -89,6 +89,10 @@ const SPIN_FINDS: f32 = 1.0;
 const SPIN_FOLLOWS: f32 = 6.0;
 /// Slower than this, in units a second, how a landing is turned counts for less.
 const SLOW: f32 = 60.0;
+/// How far a vehicle with a wheel up may tip, in radians, before its rider leans
+/// against it, and how firmly they do, radians a second.
+const CATCHES: f32 = 0.2;
+const CATCH: f32 = 8.0;
 /// The furthest over, in radians, that a bike is still held up.
 const LOST_BALANCE: f32 = 1.15;
 /// Past this tilt, in radians, a vehicle lies rather than stands.
@@ -162,7 +166,9 @@ pub struct Handling {
     pub roll_turn: f32,
     pub land_angle: f32,
     pub land_speed: f32,
+    pub land_firm: f32,
     pub balance: f32,
+    pub catch: f32,
     pub steady: f32,
 }
 
@@ -196,7 +202,9 @@ impl Handling {
             ("roll_turn", self.roll_turn),
             ("land_angle", self.land_angle),
             ("land_speed", self.land_speed),
+            ("land_firm", self.land_firm),
             ("balance", self.balance),
+            ("catch", self.catch),
             ("steady", self.steady),
         ];
         if let Some((name, value)) = above.iter().find(|(_, value)| value.is_nan() || *value <= 0.0) {
@@ -278,15 +286,18 @@ pub struct Landing {
 impl Landing {
     /// How bad it was: over 1 throws the rider. A landing flat on the slope may
     /// be as hard as `land_speed`, one with no weight in it as far off the slope
-    /// as `land_angle`, and each leaves less room for the other. One that hardly
-    /// moves, tipping back off a bank say, may touch down as it likes. 0 for a
-    /// vehicle that throws no one.
+    /// as `land_angle`, and each leaves less room for the other. How it is turned
+    /// counts for less the softer it comes down, under `land_firm`: a hop over a
+    /// bump may touch down on one wheel, and if that puts it over, the ground
+    /// throws them. One that hardly moves, tipping back off a bank say, may touch
+    /// down as it likes. 0 for a vehicle that throws no one.
     pub fn strain(&self, handling: &Handling) -> f32 {
         if !handling.throws() {
             return 0.0;
         }
         let hard = self.into / handling.land_speed;
-        let off = self.angle / handling.land_angle * (self.going / SLOW).min(1.0);
+        let firm = (self.into / handling.land_firm.max(1.0)).min(1.0);
+        let off = self.angle / handling.land_angle * (self.going / SLOW).min(1.0) * firm;
         (hard * hard + off * off).sqrt()
     }
 }
@@ -451,11 +462,16 @@ impl Ride {
             let grip = tyre.grip(&chassis, controls, handling, &feel);
 
             let below = (chassis.pos - feel.at).dot(chassis.up).max(0.0);
-            let raised = |share: f32| feel.at + chassis.up * (below * (1.0 - share));
+            let behind = feel.at + chassis.up * (below * (1.0 - handling.squat));
+            // To the side its height is over the ground, whichever way the chassis
+            // leans: by the chassis's own up, a tyre's grip in a hard turn would tip
+            // it further the more it leaned, and take it right over from one bump.
+            let over = (chassis.pos - feel.at).dot(feel.normal).max(0.0);
+            let aside = feel.at + feel.normal * (over * (1.0 - handling.roll));
             for push in [
                 Push { on: feel.on, force: feel.normal * press, at: feel.at },
-                Push { on: feel.on, force: feel.ahead * grip.ahead, at: raised(handling.squat) },
-                Push { on: feel.on, force: feel.side * grip.side, at: raised(handling.roll) },
+                Push { on: feel.on, force: feel.ahead * grip.ahead, at: behind },
+                Push { on: feel.on, force: feel.side * grip.side, at: aside },
             ] {
                 push.give(physics, &chassis);
                 rolling += cross(push.at - chassis.pos, push.force).dot(chassis.ahead);
@@ -678,6 +694,10 @@ impl Ride {
             turn = turn + chassis.ahead * -(-k * k * lean - 1.6 * k * leaning);
         }
 
+        if handling.catch > 0.0 && self.air == 0 && self.grounded() < self.wheels.len() {
+            turn = turn + self.caught(chassis, controls, handling);
+        }
+
         if self.grounded() * 2 >= self.wheels.len() {
             // Toward turning as fast as the front wheels point, which keeps a
             // slide from becoming a spin.
@@ -690,6 +710,37 @@ impl Ride {
         }
 
         chassis.speed_turn(physics, turn);
+    }
+
+    /// The rider's weight against a tip, with only some of the wheels down: a wheel
+    /// that catches a bump tips a narrow vehicle, and on the ground nothing else
+    /// holds it back. It is no more than `catch`, so a hard one still goes over.
+    fn caught(&self, chassis: &Chassis, controls: &Controls, handling: &Handling) -> Vec3 {
+        // How far it is tipped, from upright or from the floor it is on, whichever is
+        // nearer: one that stands on a slope is not tipping.
+        let tipped = |along: Vec3, floor: Vec3| {
+            let flat = along - floor * along.dot(floor);
+            trig::atan2(along.dot(floor), flat.length())
+        };
+        let up = vec3(0.0, 0.0, 1.0);
+        let least = |along: Vec3| {
+            let (world, floor) = (tipped(along, up), tipped(along, self.floor));
+            if world * floor <= 0.0 { 0.0 } else { floor.signum() * world.abs().min(floor.abs()) }
+        };
+        let most = handling.catch;
+        let push = |tip: f32, rate: f32| {
+            let past = tip - tip.clamp(-CATCHES, CATCHES);
+            if past == 0.0 { 0.0 } else { (-CATCH * CATCH * past - CATCH * rate).clamp(-most, most) }
+        };
+        // Its right side up is a roll to the left, about the way it faces.
+        let roll = push(least(chassis.side), chassis.spin.dot(chassis.ahead));
+        // A nose the rider lifts or drops themselves is theirs.
+        let pitch = if controls.lean == 0.0 {
+            push(least(chassis.ahead), -chassis.spin.dot(chassis.side))
+        } else {
+            0.0
+        };
+        chassis.ahead * roll + chassis.side * -pitch
     }
 
     /// The nose in the air. While the rider leans it turns the way they lean, as

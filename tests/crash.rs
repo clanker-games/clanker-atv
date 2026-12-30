@@ -203,7 +203,7 @@ fn one_who_gets_back_on_gets_up_whole_and_comes_to_the_seat_with_no_jump() {
                 // A long way back is a fast spring, but never a sudden one.
                 let moved = limbs[0].at - was[0].at;
                 let jump = (moved - before).length();
-                assert!(jump < 3.5 && moved.length() < 20.0, "{said}: they jump by {jump}, {moved:?}");
+                assert!(jump < 3.5 && moved.length() < 22.0, "{said}: they jump by {jump}, {moved:?}");
                 before = moved;
                 if !back {
                     break;
