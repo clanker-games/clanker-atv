@@ -14,6 +14,7 @@ v0.3, dated today, and commits nothing. -->
 ## Interface
 
 - Small dips and rises in the desert show from far enough off to steer for: every slope has a light side and a dark one, crests catch the sun and hollows are dark, on the sand and on the roads.
+- The launcher shows how long you have played, without the menu and pauses. It counts from this version on.
 
 ## Fixes
 
