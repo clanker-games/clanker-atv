@@ -13,6 +13,8 @@ v0.3, dated today, and commits nothing. -->
 
 ## Interface
 
+- The menu is the number plate of a dirt bike, with the cans and leaps you have found and your best time on it.
+
 ## Fixes
 
 # v0.8 · 2026-12-31

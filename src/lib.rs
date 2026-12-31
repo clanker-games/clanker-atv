@@ -23,6 +23,7 @@ pub mod course;
 pub mod crash;
 pub mod garage;
 pub mod keys;
+pub mod menu;
 pub mod motor;
 pub mod mount;
 pub mod ride;
@@ -233,6 +234,7 @@ impl World {
 impl Game for World {
     const NAME: &'static str = "atv";
     const TITLE: &'static str = "ATV";
+    const MENU: MenuLook = menu::LOOK;
     const ICON: Option<&'static [u8]> = Some(include_bytes!("../icon.png"));
 
     const CANVAS_SIZE: (u32, u32) = CANVAS_SIZE;
@@ -370,6 +372,10 @@ impl Game for World {
         self.draw_tricks(seat, d);
         self.draw_travel(seat, d);
         keys::BAR.draw(&self.hints(seat), d);
+    }
+
+    fn draw_menu(&self, seat: u32, menu: &MenuView, d: &mut DrawList) {
+        menu::draw(self, seat as usize, menu, d);
     }
 
     const HEARING: f32 = motor::HEARING;
